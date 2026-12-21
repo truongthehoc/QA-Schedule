@@ -31,8 +31,8 @@ if not exist "%ROOT_DIR%\client\node_modules" (
     popd
 )
 
-echo [Backend]  Khoi dong API tai http://localhost:4000 ...
-start "QA Schedule - Backend API (4000)" cmd /k "cd /d "%ROOT_DIR%\server" && npm run start"
+echo [Backend]  Khoi dong API tai http://localhost:3004 ...
+start "QA Schedule - Backend API (3004)" cmd /k "cd /d "%ROOT_DIR%\server" && npm run start"
 
 echo [Frontend] Khoi dong Web tai http://localhost:5173 ...
 start "QA Schedule - Frontend Web (5173)" cmd /k "cd /d "%ROOT_DIR%\client" && npm run dev"

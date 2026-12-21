@@ -112,7 +112,7 @@ async function request(path, options = {}) {
   if (!res.ok) {
     if (res.status >= 500 && !data.message) {
       throw new Error(
-        'Chưa kết nối được máy chủ API (cổng 4000) hoặc MySQL. Vui lòng bật backend/MySQL, hoặc bấm "Dùng thử dữ liệu mẫu (không cần MySQL)" bên dưới để test ngay.'
+        'Chưa kết nối được máy chủ API (cổng 3004) hoặc MySQL. Vui lòng bật backend/MySQL, hoặc bấm "Dùng thử dữ liệu mẫu (không cần MySQL)" bên dưới để test ngay.'
       );
     }
     throw new Error(data.message || `Lỗi kết nối (${res.status})`);
