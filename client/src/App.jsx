@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BadgeCheck,
   Bell,
+  BookOpen,
   Building2,
   CalendarClock,
   CalendarRange,
@@ -37,6 +38,7 @@ import SettingsPage from './pages/SettingsPage.jsx';
 import CompanySettingsPage from './pages/CompanySettingsPage.jsx';
 import AuditLogsPage from './pages/AuditLogsPage.jsx';
 import BackupPage from './pages/BackupPage.jsx';
+import UserGuidePage from './pages/UserGuidePage.jsx';
 
 // eslint-disable-next-line no-undef
 const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0';
@@ -76,6 +78,11 @@ const NAV_GROUPS = [
       { id: 'audit-logs', label: 'Nhật ký hệ thống', icon: History, perm: 'roles.manage' },
       { id: 'backup', label: 'Sao lưu & Khôi phục', icon: HardDriveDownload, perm: 'roles.manage' },
     ],
+  },
+  {
+    id: 'support',
+    label: 'Hỗ trợ',
+    items: [{ id: 'guide', label: 'Hướng dẫn sử dụng', icon: BookOpen, perm: null }],
   },
 ];
 
@@ -197,6 +204,7 @@ export default function App() {
   const [users, setUsers] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [permissions, setPermissions] = useState(null);
+  const [leadershipDeptIds, setLeadershipDeptIds] = useState([]);
   const [settings, setSettings] = useState({
     schedule_name_format: 'title_last_name',
     app_name: 'Hệ thống Xếp lịch',
@@ -258,7 +266,7 @@ export default function App() {
       api.listUsers().catch(() => []),
       api.listShifts().catch(() => []),
       api.getSettings().catch(() => ({ schedule_name_format: 'title_last_name' })),
-      api.getMyPermissions().catch(() => ({ permissions: [] })),
+      api.getMyPermissions().catch(() => ({ permissions: [], leadershipDepartmentIds: [] })),
     ]);
     setDepartments(d);
     setJobTitles(jt);
@@ -267,6 +275,7 @@ export default function App() {
     setShifts(sh);
     setSettings(cfg);
     setPermissions(myPerms.permissions || []);
+    setLeadershipDeptIds(Array.isArray(myPerms.leadershipDepartmentIds) ? myPerms.leadershipDepartmentIds : []);
   }, []);
 
   useEffect(() => {
@@ -593,6 +602,9 @@ export default function App() {
           )}
           {page === 'schedule' && (
             <SchedulePage
+              user={user}
+              permissions={permissions || []}
+              leadershipDeptIds={leadershipDeptIds}
               departments={departments}
               jobTitles={jobTitles}
               employees={employees}
@@ -623,7 +635,7 @@ export default function App() {
               askConfirm={askConfirm}
             />
           )}
-          {page === 'roles' && <RolesPage notify={notify} />}
+          {page === 'roles' && <RolesPage departments={departments} notify={notify} />}
           {page === 'settings' && (
             <SettingsPage settings={settings} onSaved={setSettings} notify={notify} />
           )}
@@ -632,6 +644,7 @@ export default function App() {
           )}
           {page === 'audit-logs' && <AuditLogsPage notify={notify} />}
           {page === 'backup' && <BackupPage onRestored={loadAll} notify={notify} askConfirm={askConfirm} />}
+          {page === 'guide' && <UserGuidePage onNavigate={setPage} />}
         </main>
 
         <footer className="app-footer">

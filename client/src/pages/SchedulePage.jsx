@@ -96,7 +96,7 @@ function getDeptDisplayName(slot) {
 }
 
 function attachRowSpans(rows) {
-  const result = rows.map((r) => ({ ...r, rootSpan: 0, deptSpan: 0 }));
+  const result = rows.map((r) => ({ ...r, rootSpan: 0, deptSpan: 0, timeSpan: 0 }));
   let i = 0;
   while (i < result.length) {
     const root = getRootDeptName(result[i].slot);
@@ -110,6 +110,15 @@ function attachRowSpans(rows) {
       let m = k + 1;
       while (m < j && getDeptDisplayName(result[m].slot) === dept) m += 1;
       result[k].deptSpan = m - k;
+
+      let t = k;
+      while (t < m) {
+        const timeKey = `${result[t].slot.start_time}-${result[t].slot.end_time}`;
+        let u = t + 1;
+        while (u < m && `${result[u].slot.start_time}-${result[u].slot.end_time}` === timeKey) u += 1;
+        result[t].timeSpan = u - t;
+        t = u;
+      }
       k = m;
     }
     i = j;
@@ -210,12 +219,31 @@ const emptySlotForm = {
   job_title_id: '',
   shift_id: '',
   duty_name: '',
+  slot_kind: 'staff',
+  skip_conflict_check: 0,
   headcount: 1,
   sort_order: 0,
   is_active: 1,
 };
 
+const LEADERSHIP_DEPT_CODES = new Set(['LANH_DAO', 'LICH_HOP']);
+
+function getDeptChain(deptId, deptById) {
+  const chain = [];
+  let current = deptById.get(Number(deptId));
+  const visited = new Set();
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
+    chain.push(current);
+    current = current.parent_id ? deptById.get(Number(current.parent_id)) : null;
+  }
+  return chain;
+}
+
 export default function SchedulePage({
+  user,
+  permissions = [],
+  leadershipDeptIds = [],
   departments,
   jobTitles,
   employees,
@@ -281,12 +309,13 @@ export default function SchedulePage({
   // Picker drawer state
   const [activeCell, setActiveCell] = useState(null); // { dateKey, slot, slotIndex }
   const [pickerSearch, setPickerSearch] = useState('');
+  const [noteText, setNoteText] = useState('');
   const [includeOtherDepts, setIncludeOtherDepts] = useState(false);
   const [savingCell, setSavingCell] = useState(false);
   const [hoverCard, setHoverCard] = useState(null);
 
   function showHoverCard(e, assign) {
-    if (!assign) return;
+    if (!assign || !assign.employee_id) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const cardWidth = 260;
     const left = Math.min(Math.max(12, rect.left + rect.width / 2 - cardWidth / 2), window.innerWidth - cardWidth - 12);
@@ -334,15 +363,70 @@ export default function SchedulePage({
     });
   }, [loadSlotsAndAssignments, notify]);
 
+  const deptById = useMemo(() => new Map(departments.map((d) => [Number(d.id), d])), [departments]);
+
+  const permissionScope = useMemo(() => {
+    const isAdmin = user?.role === 'admin';
+    if (isAdmin) {
+      return { isAdmin: true, canManageLeadership: true, userDeptId: null, allowedDeptIds: null };
+    }
+    const userDeptId = user?.department_id ? Number(user.department_id) : null;
+    const allowedDeptIds = new Set();
+    if (userDeptId) {
+      allowedDeptIds.add(userDeptId);
+      getDescendantDepartments(userDeptId, departments).forEach((d) => allowedDeptIds.add(Number(d.id)));
+    }
+    const userChain = userDeptId ? getDeptChain(userDeptId, deptById) : [];
+    const leadershipDeptSet = new Set((leadershipDeptIds || []).map((id) => Number(id)));
+    const hasRolePerm = Array.isArray(permissions) && permissions.includes('schedule.manage_leadership');
+    const hasDeptGrant = userChain.some((d) => leadershipDeptSet.has(Number(d.id)));
+    return {
+      isAdmin: false,
+      canManageLeadership: hasRolePerm || hasDeptGrant,
+      userDeptId,
+      allowedDeptIds,
+    };
+  }, [user, permissions, leadershipDeptIds, departments, deptById]);
+
+  const getDeptEditBlockReason = useCallback(
+    (deptId) => {
+      if (permissionScope.isAdmin) return null;
+      const chain = getDeptChain(deptId, deptById);
+      const isLeadershipDept = chain.some((d) =>
+        LEADERSHIP_DEPT_CODES.has(String(d.code || '').toUpperCase())
+      );
+      if (isLeadershipDept) {
+        return permissionScope.canManageLeadership
+          ? null
+          : 'Bạn chưa được cấp quyền xếp lịch Ban lãnh đạo & Lịch họp (cấu hình trong mục Phân quyền).';
+      }
+      if (!permissionScope.userDeptId) {
+        return 'Tài khoản chưa được gắn khoa/phòng trực thuộc nên không thể xếp ca.';
+      }
+      if (!permissionScope.allowedDeptIds.has(Number(deptId))) {
+        return 'Bạn chỉ được phép xếp ca cho khoa/phòng mà bạn trực thuộc.';
+      }
+      return null;
+    },
+    [permissionScope, deptById]
+  );
+
+  const canEditDept = useCallback((deptId) => !getDeptEditBlockReason(deptId), [getDeptEditBlockReason]);
+
+  const visibleSlots = useMemo(
+    () => slots.filter((s) => canEditDept(s.department_id)),
+    [slots, canEditDept]
+  );
+
   const rootDepartments = useMemo(() => {
     const map = new Map();
-    slots.forEach((s) => {
+    visibleSlots.forEach((s) => {
       const rid = getRootDeptId(s);
       const rname = getRootDeptName(s);
       if (!map.has(rid)) map.set(rid, rname);
     });
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-  }, [slots]);
+  }, [visibleSlots]);
 
   const slotById = useMemo(() => new Map(slots.map((s) => [s.id, s])), [slots]);
 
@@ -360,6 +444,9 @@ export default function SchedulePage({
     const conflicts = new Set();
     const byDateAndEmp = new Map();
     assignments.forEach((a) => {
+      if (!a.employee_id) return;
+      const slot = slotById.get(a.schedule_slot_id);
+      if (!slot || slot.slot_kind === 'note' || slot.skip_conflict_check) return;
       const key = `${a.work_date}|${a.employee_id}`;
       if (!byDateAndEmp.has(key)) byDateAndEmp.set(key, []);
       byDateAndEmp.get(key).push(a);
@@ -382,9 +469,9 @@ export default function SchedulePage({
     return conflicts;
   }, [assignments, slotById]);
 
-  // Expand active slots by headcount into matrix rows
+  // Expand active authorized slots by headcount into matrix rows
   const matrixRows = useMemo(() => {
-    const activeSlots = slots.filter((s) => {
+    const activeSlots = visibleSlots.filter((s) => {
       if (!s.is_active) return false;
       if (filterRootDept && String(getRootDeptId(s)) !== filterRootDept) return false;
       return true;
@@ -402,7 +489,7 @@ export default function SchedulePage({
       }
     });
     return attachRowSpans(rows);
-  }, [slots, filterRootDept]);
+  }, [visibleSlots, filterRootDept]);
 
   // Eligible employees for the currently clicked cell (STRICTLY matching job_title_id!)
   const pickerEmployees = useMemo(() => {
@@ -434,12 +521,15 @@ export default function SchedulePage({
       .map((e) => {
         const isLocalDept = sameDeptIds.has(e.primary_department_id);
         // Check overlap conflict with other assignments on the same date
-        const conflictingAssign = assignments.find((a) => {
-          if (a.work_date !== dateKey || a.employee_id !== e.id) return false;
-          if (a.schedule_slot_id === slot.id && a.slot_index === slotIndex) return false;
-          const otherSlot = slotById.get(a.schedule_slot_id);
-          return otherSlot ? shiftsOverlap(slot, otherSlot) : false;
-        });
+        const conflictingAssign = slot.skip_conflict_check
+          ? null
+          : assignments.find((a) => {
+              if (a.work_date !== dateKey || a.employee_id !== e.id) return false;
+              if (a.schedule_slot_id === slot.id && a.slot_index === slotIndex) return false;
+              const otherSlot = slotById.get(a.schedule_slot_id);
+              if (!otherSlot || otherSlot.slot_kind === 'note' || otherSlot.skip_conflict_check) return false;
+              return shiftsOverlap(slot, otherSlot);
+            });
         const conflictSlot = conflictingAssign ? slotById.get(conflictingAssign.schedule_slot_id) : null;
         return {
           ...e,
@@ -453,8 +543,18 @@ export default function SchedulePage({
   }, [activeCell, employees, includeOtherDepts, pickerSearch, assignments, slotById]);
 
   function openCell(dateKey, slot, slotIndex) {
+    const blockReason = getDeptEditBlockReason(slot.department_id);
+    if (blockReason) {
+      notify(blockReason, 'error');
+      return;
+    }
     setActiveCell({ dateKey, slot, slotIndex });
     setPickerSearch('');
+    const existing = assignmentMap.get(`${dateKey}|${slot.id}|${slotIndex}`);
+    if (slot.slot_kind === 'note') {
+      setNoteText(existing?.note || '');
+      return;
+    }
     // Automatically show other departments if no employee exists in the same department for this job title
     const hasLocal = employees.some(
       (e) =>
@@ -465,6 +565,32 @@ export default function SchedulePage({
         )
     );
     setIncludeOtherDepts(!hasLocal);
+  }
+
+  async function saveNoteCell(nextNote) {
+    if (!activeCell) return;
+    setSavingCell(true);
+    try {
+      const trimmed = String(nextNote ?? '').trim();
+      await api.saveAssignment({
+        work_date: activeCell.dateKey,
+        schedule_slot_id: activeCell.slot.id,
+        slot_index: activeCell.slotIndex,
+        employee_id: null,
+        note: trimmed || null,
+      });
+      setActiveCell(null);
+      await loadSlotsAndAssignments();
+      notify(trimmed ? 'Đã lưu nội dung lịch họp.' : 'Đã xóa nội dung ô lịch.');
+      onNotifyEvent?.(
+        trimmed ? 'Cập nhật lịch họp' : 'Xóa nội dung lịch họp',
+        `${activeCell.slot.duty_name} (${formatDateVN(activeCell.dateKey)})${trimmed ? `: ${trimmed}` : ''}`
+      );
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setSavingCell(false);
+    }
   }
 
   async function assignEmployee(employeeId) {
@@ -535,13 +661,15 @@ export default function SchedulePage({
 
   const departmentOptions = useMemo(
     () =>
-      departments.map((d) => ({
-        value: String(d.id),
-        label: d.name,
-        subLabel: d.parent_name ? `${d.code} · Thuộc ${d.parent_name}` : d.code,
-        searchText: `${d.code} ${d.name} ${d.parent_name || ''}`,
-      })),
-    [departments]
+      departments
+        .filter((d) => canEditDept(d.id))
+        .map((d) => ({
+          value: String(d.id),
+          label: d.name,
+          subLabel: d.parent_name ? `${d.code} · Thuộc ${d.parent_name}` : d.code,
+          searchText: `${d.code} ${d.name} ${d.parent_name || ''}`,
+        })),
+    [departments, canEditDept]
   );
 
   const shiftOptions = useMemo(
@@ -570,13 +698,13 @@ export default function SchedulePage({
 
   const filteredSlots = useMemo(() => {
     const q = slotSearch.trim().toLowerCase();
-    if (!q) return slots;
-    return slots.filter((s) =>
+    if (!q) return visibleSlots;
+    return visibleSlots.filter((s) =>
       [s.department_name, s.parent_department_name, s.job_title_name, s.job_title_code, s.duty_name, s.shift_name].some(
         (v) => (v || '').toLowerCase().includes(q)
       )
     );
-  }, [slots, slotSearch]);
+  }, [visibleSlots, slotSearch]);
 
   const slotTotalPages = Math.max(1, Math.ceil(filteredSlots.length / slotPageSize));
   const safeSlotPage = Math.min(slotPage, slotTotalPages);
@@ -586,10 +714,14 @@ export default function SchedulePage({
   );
 
   function openCreateSlot() {
+    if (!departmentOptions.length) {
+      notify('Tài khoản của bạn chưa có khoa/phòng được phép cấu hình định biên.', 'error');
+      return;
+    }
     setEditingSlot(null);
     setSlotForm({
       ...emptySlotForm,
-      department_id: departments[0]?.id ? String(departments[0].id) : '',
+      department_id: departmentOptions[0]?.value || '',
       job_title_id: jobTitles[0]?.id ? String(jobTitles[0].id) : '',
       shift_id: shifts[0]?.id ? String(shifts[0].id) : '',
       sort_order: slots.length + 1,
@@ -599,12 +731,19 @@ export default function SchedulePage({
   }
 
   function openEditSlot(slot) {
+    const blockReason = getDeptEditBlockReason(slot.department_id);
+    if (blockReason) {
+      notify(blockReason, 'error');
+      return;
+    }
     setEditingSlot(slot);
     setSlotForm({
       department_id: String(slot.department_id),
-      job_title_id: String(slot.job_title_id),
+      job_title_id: slot.job_title_id ? String(slot.job_title_id) : '',
       shift_id: String(slot.shift_id),
       duty_name: slot.duty_name,
+      slot_kind: slot.slot_kind === 'note' ? 'note' : 'staff',
+      skip_conflict_check: slot.skip_conflict_check ? 1 : 0,
       headcount: slot.headcount || 1,
       sort_order: slot.sort_order ?? 0,
       is_active: slot.is_active ? 1 : 0,
@@ -620,14 +759,23 @@ export default function SchedulePage({
       setSlotError('Vui lòng chọn khoa/phòng.');
       return;
     }
+    if (slotForm.slot_kind === 'staff' && !slotForm.job_title_id) {
+      setSlotError('Vui lòng chọn chức danh yêu cầu.');
+      return;
+    }
+    const payload = {
+      ...slotForm,
+      job_title_id: slotForm.slot_kind === 'note' ? null : slotForm.job_title_id,
+      skip_conflict_check: slotForm.slot_kind === 'note' ? 1 : slotForm.skip_conflict_check,
+    };
     setSlotSaving(true);
     try {
       if (editingSlot) {
-        await api.updateScheduleSlot(editingSlot.id, slotForm);
+        await api.updateScheduleSlot(editingSlot.id, payload);
         notify('Đã cập nhật định biên vị trí.');
         onNotifyEvent?.('Cập nhật định biên vị trí', `Đã sửa vị trí "${slotForm.duty_name}".`);
       } else {
-        await api.createScheduleSlot(slotForm);
+        await api.createScheduleSlot(payload);
         notify('Đã thêm định biên vị trí mới.');
         onNotifyEvent?.('Thêm định biên vị trí mới', `Đã tạo vị trí "${slotForm.duty_name}".`);
       }
@@ -648,6 +796,8 @@ export default function SchedulePage({
         job_title_id: slot.job_title_id,
         shift_id: slot.shift_id,
         duty_name: slot.duty_name,
+        slot_kind: slot.slot_kind === 'note' ? 'note' : 'staff',
+        skip_conflict_check: slot.skip_conflict_check ? 1 : 0,
         headcount: slot.headcount,
         sort_order: slot.sort_order,
         is_active: nextActive,
@@ -808,12 +958,49 @@ export default function SchedulePage({
             </div>
           )}
 
+          {!permissionScope.isAdmin && (
+            <div
+              style={{
+                background: '#f0f9ff',
+                border: '1px solid #bae6fd',
+                color: '#0c4a6e',
+                padding: '9px 14px',
+                borderRadius: 8,
+                fontSize: 13,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 7,
+              }}
+            >
+              <Building2 size={15} />
+              <span>
+                Phạm vi xếp lịch:{' '}
+                <strong>
+                  {permissionScope.userDeptId
+                    ? deptById.get(permissionScope.userDeptId)?.name || 'Khoa trực thuộc'
+                    : 'Chưa gắn khoa/phòng'}
+                </strong>
+                {permissionScope.canManageLeadership
+                  ? ' · Có quyền xếp lịch Ban lãnh đạo & Lịch họp.'
+                  : ' · Chưa được cấp quyền xếp lịch Ban lãnh đạo & Lịch họp.'}
+              </span>
+            </div>
+          )}
+
           <div className="matrix-wrap">
             {loading ? (
               <div className="empty-state">Đang tải lưới lịch trực...</div>
             ) : matrixRows.length === 0 ? (
               <div className="empty-state">
-                Chưa có vị trí định biên nào. Chuyển sang tab <strong>Cấu hình định biên</strong> để thêm dòng lịch.
+                {!permissionScope.isAdmin && visibleSlots.length === 0 ? (
+                  <>
+                    Chưa có vị trí lịch nào thuộc phạm vi khoa/phòng được phân quyền xếp lịch của bạn.
+                  </>
+                ) : (
+                  <>
+                    Chưa có vị trí định biên nào. Chuyển sang tab <strong>Cấu hình định biên</strong> để thêm dòng lịch.
+                  </>
+                )}
               </div>
             ) : (
               <table
@@ -900,7 +1087,7 @@ export default function SchedulePage({
                   </tr>
                 </thead>
                 <tbody>
-                  {matrixRows.map(({ rowKey, slot, slotIndex, isNight, rootSpan, deptSpan }) => (
+                  {matrixRows.map(({ rowKey, slot, slotIndex, isNight, rootSpan, deptSpan, timeSpan }) => (
                     <tr key={rowKey} className={isNight ? 'matrix-row-night' : 'matrix-row-day'}>
                       {rootSpan > 0 && (
                         <td
@@ -933,9 +1120,15 @@ export default function SchedulePage({
                         </td>
                       )}
                       <td className="matrix-sticky" style={{ left: stickyLeft.jobTitle, textAlign: 'center' }}>
-                        <span className="badge-title" style={{ background: slot.job_title_color || '#0F4C5C' }}>
-                          {slot.job_title_code}
-                        </span>
+                        {slot.slot_kind === 'note' ? (
+                          <span className="badge-title" style={{ background: '#475569' }}>
+                            Họp
+                          </span>
+                        ) : (
+                          <span className="badge-title" style={{ background: slot.job_title_color || '#0F4C5C' }}>
+                            {slot.job_title_code}
+                          </span>
+                        )}
                       </td>
                       <td className="matrix-sticky" style={{ left: stickyLeft.duty }} title={slot.duty_name}>
                         {slot.duty_name}
@@ -945,32 +1138,42 @@ export default function SchedulePage({
                           </span>
                         )}
                       </td>
-                      <td
-                        className="matrix-sticky"
-                        style={{
-                          left: stickyLeft.time,
-                          textAlign: 'center',
-                          fontVariantNumeric: 'tabular-nums',
-                          borderRight: '2px solid #9ec2cb',
-                        }}
-                      >
-                        {slot.start_time}–{slot.end_time}
-                      </td>
+                      {timeSpan > 0 && (
+                        <td
+                          rowSpan={timeSpan}
+                          className="matrix-sticky"
+                          style={{
+                            left: stickyLeft.time,
+                            textAlign: 'center',
+                            verticalAlign: 'middle',
+                            fontVariantNumeric: 'tabular-nums',
+                            borderRight: '2px solid #9ec2cb',
+                          }}
+                        >
+                          {slot.start_time}–{slot.end_time}
+                        </td>
+                      )}
 
                       {dateList.map((d, dIdx) => {
                         const cellKey = `${d.key}|${slot.id}|${slotIndex}`;
                         const assign = assignmentMap.get(cellKey);
-                        const hasConflict = conflictSet.has(cellKey);
-                        const displayName = assign
+                        const isNoteSlot = slot.slot_kind === 'note';
+                        const hasConflict = !isNoteSlot && conflictSet.has(cellKey);
+                        const displayText = isNoteSlot
+                          ? assign?.note || ''
+                          : assign?.employee_name
                           ? formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat)
                           : '';
                         const isHighlight =
                           highlightQuery.trim() &&
                           assign &&
-                          `${assign.employee_name} ${displayName} ${assign.employee_code}`
-                            .toLowerCase()
-                            .includes(highlightQuery.trim().toLowerCase());
+                          (isNoteSlot
+                            ? `${assign.note || ''}`.toLowerCase()
+                            : `${assign.employee_name || ''} ${displayText} ${assign.employee_code || ''}`.toLowerCase()
+                          ).includes(highlightQuery.trim().toLowerCase());
 
+                        const blockReason = getDeptEditBlockReason(slot.department_id);
+                        const isLocked = Boolean(blockReason);
                         return (
                           <td
                             key={cellKey}
@@ -979,19 +1182,38 @@ export default function SchedulePage({
                           >
                             <button
                               type="button"
+                              disabled={isLocked}
                               className={[
                                 'matrix-cell-btn',
-                                !assign ? 'empty' : '',
+                                !displayText ? 'empty' : '',
                                 hasConflict ? 'conflict' : '',
                                 isHighlight ? 'highlight-match' : '',
                               ]
                                 .filter(Boolean)
                                 .join(' ')}
+                              style={{
+                                ...(isNoteSlot && displayText
+                                  ? {
+                                      whiteSpace: 'normal',
+                                      lineHeight: 1.25,
+                                      fontSize: 11.5,
+                                      textAlign: 'left',
+                                      padding: '4px 6px',
+                                    }
+                                  : {}),
+                                ...(isLocked
+                                  ? {
+                                      opacity: displayText ? 0.78 : 0.4,
+                                      cursor: 'not-allowed',
+                                    }
+                                  : {}),
+                              }}
+                              title={isLocked ? blockReason : isNoteSlot && displayText ? displayText : undefined}
                               onClick={() => openCell(d.key, slot, slotIndex)}
-                              onMouseEnter={assign ? (e) => showHoverCard(e, assign) : undefined}
-                              onMouseLeave={assign ? () => setHoverCard(null) : undefined}
+                              onMouseEnter={!isNoteSlot && assign?.employee_id ? (e) => showHoverCard(e, assign) : undefined}
+                              onMouseLeave={!isNoteSlot && assign?.employee_id ? () => setHoverCard(null) : undefined}
                             >
-                              {displayName || '+'}
+                              {displayText || (isLocked ? '—' : '+')}
                             </button>
                           </td>
                         );
@@ -1042,18 +1264,40 @@ export default function SchedulePage({
                     </td>
                   </tr>
                 ) : (
-                  pagedSlots.map((sl, index) => (
-                    <tr key={sl.id} className="clickable-row" onClick={() => openEditSlot(sl)}>
+                  pagedSlots.map((sl, index) => {
+                    const rowBlockReason = getDeptEditBlockReason(sl.department_id);
+                    const rowLocked = Boolean(rowBlockReason);
+                    return (
+                    <tr
+                      key={sl.id}
+                      className={rowLocked ? '' : 'clickable-row'}
+                      onClick={() => {
+                        if (!rowLocked) openEditSlot(sl);
+                      }}
+                    >
                       <td style={{ textAlign: 'center', color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
                         {(safeSlotPage - 1) * slotPageSize + index + 1}
                       </td>
                       <td style={{ fontWeight: 600 }}>{getDeptDisplayName(sl)}</td>
                       <td>
-                        <span className="badge-title" style={{ background: sl.job_title_color || '#0F4C5C' }}>
-                          {sl.job_title_code}
-                        </span>
+                        {sl.slot_kind === 'note' ? (
+                          <span className="badge-title" style={{ background: '#475569' }}>
+                            Họp
+                          </span>
+                        ) : (
+                          <span className="badge-title" style={{ background: sl.job_title_color || '#0F4C5C' }}>
+                            {sl.job_title_code}
+                          </span>
+                        )}
                       </td>
-                      <td>{sl.duty_name}</td>
+                      <td>
+                        <div>{sl.duty_name}</div>
+                        {Boolean(sl.skip_conflict_check) && (
+                          <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
+                            Không kiểm tra trùng giờ
+                          </span>
+                        )}
+                      </td>
                       <td>
                         <span style={{ fontWeight: 500 }}>{sl.shift_name}</span>
                         <span style={{ color: 'var(--text-muted)', fontSize: 12, marginLeft: 6 }}>
@@ -1070,25 +1314,34 @@ export default function SchedulePage({
                         <div className="row-actions" style={{ gap: 6 }}>
                           <label
                             className="switch switch-sm"
-                            title={sl.is_active ? 'Ngưng hoạt động' : 'Kích hoạt'}
+                            title={rowLocked ? rowBlockReason : sl.is_active ? 'Ngưng hoạt động' : 'Kích hoạt'}
                             aria-label={sl.is_active ? 'Ngưng hoạt động' : 'Kích hoạt'}
                           >
                             <input
                               type="checkbox"
+                              disabled={rowLocked}
                               checked={Boolean(sl.is_active)}
                               onChange={() => handleToggleSlot(sl)}
                             />
                             <span className="switch-track" />
                           </label>
-                          <button type="button" className="icon-btn" title="Sửa" onClick={() => openEditSlot(sl)}>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            disabled={rowLocked}
+                            title={rowLocked ? rowBlockReason : 'Sửa'}
+                            onClick={() => openEditSlot(sl)}
+                          >
                             <Pencil size={15} />
                           </button>
                           <button
                             type="button"
                             className="icon-btn danger"
-                            disabled={sl.assignment_count > 0}
+                            disabled={rowLocked || sl.assignment_count > 0}
                             title={
-                              sl.assignment_count > 0
+                              rowLocked
+                                ? rowBlockReason
+                                : sl.assignment_count > 0
                                 ? `Không thể xóa: đã có ${sl.assignment_count} lượt phân ca`
                                 : 'Xóa'
                             }
@@ -1099,7 +1352,8 @@ export default function SchedulePage({
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1114,8 +1368,71 @@ export default function SchedulePage({
         </div>
       )}
 
-      {/* Employee Assignment Picker Drawer */}
-      {activeCell && (
+      {/* Employee Assignment / Meeting Note Drawer */}
+      {activeCell && activeCell.slot.slot_kind === 'note' ? (
+        <Modal
+          title={`Nội dung · ${activeCell.slot.duty_name}`}
+          onClose={() => setActiveCell(null)}
+          footer={
+            <>
+              {noteText.trim() && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={savingCell}
+                  onClick={() => saveNoteCell('')}
+                  style={{ marginRight: 'auto' }}
+                >
+                  <Trash2 size={15} />
+                  Xóa nội dung
+                </button>
+              )}
+              <button type="button" className="btn" onClick={() => setActiveCell(null)}>
+                Đóng
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={savingCell}
+                onClick={() => saveNoteCell(noteText)}
+              >
+                {savingCell ? 'Đang lưu...' : 'Lưu nội dung'}
+              </button>
+            </>
+          }
+        >
+          <div className="scope-preview" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div>
+              Ngày: <strong>{formatDateVN(activeCell.dateKey)}</strong> · Khung giờ:{' '}
+              <strong>
+                {activeCell.slot.start_time}–{activeCell.slot.end_time}
+              </strong>
+            </div>
+            <div>
+              Nhóm: <strong>{getDeptDisplayName(activeCell.slot)}</strong> · Dạng ô:{' '}
+              <span className="badge-title" style={{ background: '#475569' }}>
+                Lịch họp / Ghi chú tự do
+              </span>
+            </div>
+          </div>
+
+          <div className="field">
+            <label>Nội dung cuộc họp / ghi chú</label>
+            <textarea
+              className="input"
+              rows={5}
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              placeholder="Ví dụ: Giao ban BGĐ 8h00 · Họp Hội đồng thuốc 9h30..."
+              autoFocus
+              style={{ resize: 'vertical', lineHeight: 1.5 }}
+            />
+            <span className="field-hint">
+              Ô dạng lịch họp không bắt buộc chọn nhân viên và không gây cảnh báo trùng giờ.
+            </span>
+          </div>
+        </Modal>
+      ) : activeCell ? (
         <Modal
           title={`Phân ca · ${activeCell.slot.duty_name}`}
           onClose={() => setActiveCell(null)}
@@ -1219,7 +1536,7 @@ export default function SchedulePage({
             )}
           </div>
         </Modal>
-      )}
+      ) : null}
 
       {/* Slot CRUD Drawer */}
       {slotModalOpen && (
@@ -1267,24 +1584,51 @@ export default function SchedulePage({
               />
             </div>
 
+            <div className="field">
+              <label>Loại dòng lịch</label>
+              <select
+                className="select"
+                value={slotForm.slot_kind}
+                onChange={(e) => {
+                  const nextKind = e.target.value === 'note' ? 'note' : 'staff';
+                  setSlotForm((prev) => ({
+                    ...prev,
+                    slot_kind: nextKind,
+                    job_title_id: nextKind === 'note' ? '' : prev.job_title_id || String(jobTitles[0]?.id || ''),
+                    skip_conflict_check: nextKind === 'note' ? 1 : prev.skip_conflict_check,
+                  }));
+                }}
+              >
+                <option value="staff">Phân công nhân viên (theo chức danh)</option>
+                <option value="note">Lịch họp / Ghi chú tự do (không bắt buộc chọn nhân viên)</option>
+              </select>
+            </div>
+
             <div className="form-grid-2">
-              <div className="field">
-                <label>
-                  Chức danh yêu cầu<span className="req">*</span>
-                </label>
-                <select
-                  className="select"
-                  value={slotForm.job_title_id}
-                  onChange={(e) => setSlotForm({ ...slotForm, job_title_id: e.target.value })}
-                  required
-                >
-                  {jobTitles.map((jt) => (
-                    <option key={jt.id} value={jt.id}>
-                      {jt.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {slotForm.slot_kind === 'staff' ? (
+                <div className="field">
+                  <label>
+                    Chức danh yêu cầu<span className="req">*</span>
+                  </label>
+                  <select
+                    className="select"
+                    value={slotForm.job_title_id}
+                    onChange={(e) => setSlotForm({ ...slotForm, job_title_id: e.target.value })}
+                    required
+                  >
+                    {jobTitles.map((jt) => (
+                      <option key={jt.id} value={jt.id}>
+                        {jt.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div className="field">
+                  <label>Chức danh yêu cầu</label>
+                  <input className="input" value="Không áp dụng (ghi chú tự do)" disabled />
+                </div>
+              )}
               <div className="field">
                 <label>
                   Ca làm việc<span className="req">*</span>
@@ -1383,6 +1727,25 @@ export default function SchedulePage({
                 />
               </div>
             </div>
+
+            {slotForm.slot_kind === 'staff' && (
+              <div className="switch-row">
+                <div>
+                  <div>Bỏ qua kiểm tra trùng giờ</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    Dùng cho dòng trực/ký giấy lãnh đạo khi có thể kiêm nhiệm cùng khung giờ
+                  </div>
+                </div>
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(slotForm.skip_conflict_check)}
+                    onChange={(e) => setSlotForm({ ...slotForm, skip_conflict_check: e.target.checked ? 1 : 0 })}
+                  />
+                  <span className="switch-track" />
+                </label>
+              </div>
+            )}
 
             <div className="switch-row">
               <span>Đang hoạt động</span>

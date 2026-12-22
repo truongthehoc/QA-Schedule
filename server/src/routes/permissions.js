@@ -16,6 +16,7 @@ export const PERMISSION_CATALOG = [
   { key: 'overview.view', group: 'Vận hành', label: 'Xem Tổng quan hệ thống' },
   { key: 'schedule.view', group: 'Vận hành', label: 'Xem Lịch làm việc toàn viện' },
   { key: 'schedule.manage', group: 'Vận hành', label: 'Xếp / chỉnh sửa Lịch trực' },
+  { key: 'schedule.manage_leadership', group: 'Vận hành', label: 'Xếp lịch Ban lãnh đạo & Lịch họp' },
   { key: 'slots.manage', group: 'Vận hành', label: 'Cấu hình Định biên vị trí' },
   { key: 'departments.manage', group: 'Danh mục tổ chức & nhân sự', label: 'Quản lý Khoa / Phòng & Import' },
   { key: 'job_titles.manage', group: 'Danh mục tổ chức & nhân sự', label: 'Quản lý Chức danh' },
@@ -28,7 +29,7 @@ export const PERMISSION_CATALOG = [
 
 export const DEFAULT_ROLE_PERMISSIONS = {
   admin: PERMISSION_CATALOG.map((p) => p.key),
-  khth: ['overview.view', 'schedule.view', 'schedule.manage', 'slots.manage', 'departments.manage', 'job_titles.manage', 'employees.manage', 'shifts.manage'],
+  khth: ['overview.view', 'schedule.view', 'schedule.manage', 'schedule.manage_leadership', 'slots.manage', 'departments.manage', 'job_titles.manage', 'employees.manage', 'shifts.manage'],
   manager: ['overview.view', 'schedule.view', 'schedule.manage', 'slots.manage', 'departments.manage', 'employees.manage', 'shifts.manage'],
   head_nurse: ['overview.view', 'schedule.view', 'schedule.manage'],
   staff: ['overview.view', 'schedule.view'],
@@ -58,6 +59,17 @@ export async function ensurePermissionsTables() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS leadership_schedule_departments (
+      department_id INT UNSIGNED NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (department_id),
+      CONSTRAINT fk_lsd_department
+        FOREIGN KEY (department_id) REFERENCES departments (id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
   // Seed missing role/permission defaults idempotently (supports adding new roles like KHTH)
   for (const roleObj of ROLES) {
     const defaults = new Set(DEFAULT_ROLE_PERMISSIONS[roleObj.key] || []);
@@ -69,7 +81,22 @@ export async function ensurePermissionsTables() {
     }
   }
 
+  // Seed default leadership department grant for KHTH only if table is completely empty
+  const [lsdCount] = await pool.query('SELECT COUNT(*) AS cnt FROM leadership_schedule_departments');
+  if (Number(lsdCount[0]?.cnt || 0) === 0) {
+    await pool.query(
+      `INSERT IGNORE INTO leadership_schedule_departments (department_id)
+       SELECT id FROM departments WHERE UPPER(code) = 'KHTH' LIMIT 1`
+    );
+  }
+
   ensured = true;
+}
+
+export async function getLeadershipAllowedDepartmentIds() {
+  await ensurePermissionsTables();
+  const [rows] = await pool.query('SELECT department_id FROM leadership_schedule_departments');
+  return rows.map((r) => Number(r.department_id));
 }
 
 export async function getPermissionsForRole(role) {
@@ -86,8 +113,15 @@ export async function getPermissionsForRole(role) {
 
 router.get('/me', requireAuth, async (req, res) => {
   try {
-    const perms = await getPermissionsForRole(req.user.role);
-    return res.json({ role: req.user.role, permissions: perms });
+    const [perms, leadershipDepartmentIds] = await Promise.all([
+      getPermissionsForRole(req.user.role),
+      getLeadershipAllowedDepartmentIds(),
+    ]);
+    return res.json({
+      role: req.user.role,
+      permissions: perms,
+      leadershipDepartmentIds,
+    });
   } catch (err) {
     console.error('GET /permissions/me error:', err);
     return res.status(500).json({ message: 'Không tải được quyền truy cập.' });
@@ -97,7 +131,10 @@ router.get('/me', requireAuth, async (req, res) => {
 router.get('/', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     await ensurePermissionsTables();
-    const [rows] = await pool.query('SELECT role, permission_key, allowed FROM role_permissions');
+    const [[rows], [lsdRows]] = await Promise.all([
+      pool.query('SELECT role, permission_key, allowed FROM role_permissions'),
+      pool.query('SELECT department_id FROM leadership_schedule_departments'),
+    ]);
     const matrix = {};
     ROLES.forEach((r) => {
       matrix[r.key] = {};
@@ -118,6 +155,7 @@ router.get('/', requireAuth, requireRole('admin'), async (req, res) => {
       roles: ROLES,
       catalog: PERMISSION_CATALOG,
       matrix,
+      leadershipDepartmentIds: lsdRows.map((r) => Number(r.department_id)),
     });
   } catch (err) {
     console.error('GET /permissions error:', err);
@@ -129,6 +167,9 @@ router.put('/', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     await ensurePermissionsTables();
     const matrix = req.body?.matrix || {};
+    const leadershipDepartmentIds = Array.isArray(req.body?.leadershipDepartmentIds)
+      ? req.body.leadershipDepartmentIds
+      : null;
     const validPerms = new Set(PERMISSION_CATALOG.map((p) => p.key));
 
     for (const roleObj of ROLES) {
@@ -149,7 +190,18 @@ router.put('/', requireAuth, requireRole('admin'), async (req, res) => {
       }
     }
 
-    return res.json({ ok: true, message: 'Đã lưu phân quyền vai trò.' });
+    if (leadershipDepartmentIds !== null) {
+      const uniqueIds = [...new Set(leadershipDepartmentIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))];
+      await pool.query('DELETE FROM leadership_schedule_departments');
+      for (const deptId of uniqueIds) {
+        await pool.query(
+          'INSERT IGNORE INTO leadership_schedule_departments (department_id) VALUES (?)',
+          [deptId]
+        );
+      }
+    }
+
+    return res.json({ ok: true, message: 'Đã lưu phân quyền vai trò và phòng ban.' });
   } catch (err) {
     console.error('PUT /permissions error:', err);
     return res.status(500).json({ message: 'Không thể lưu phân quyền.' });

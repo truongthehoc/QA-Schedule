@@ -1,8 +1,119 @@
 import { Router } from 'express';
 import pool from '../db.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import { getDescendantDepartmentIds, requireAuth } from '../middleware/auth.js';
+import { getLeadershipAllowedDepartmentIds, getPermissionsForRole } from './permissions.js';
 
 const router = Router();
+
+const LEADERSHIP_DEPT_CODES = new Set(['LANH_DAO', 'LICH_HOP']);
+
+function getDeptAncestors(deptId, deptById) {
+  const chain = [];
+  let current = deptById.get(Number(deptId));
+  const visited = new Set();
+  while (current && !visited.has(current.id)) {
+    visited.add(current.id);
+    chain.push(current);
+    current = current.parent_id ? deptById.get(Number(current.parent_id)) : null;
+  }
+  return chain;
+}
+
+async function getUserScheduleScope(reqUser) {
+  if (reqUser.role === 'admin') {
+    return {
+      isAdmin: true,
+      canManageSchedule: true,
+      canManageSlots: true,
+      canManageLeadership: true,
+      userDeptId: null,
+      allowedDeptIds: null,
+      deptById: null,
+    };
+  }
+
+  const [[depts], [userRows], perms, leadershipDeptIds] = await Promise.all([
+    pool.query('SELECT id, code, name, parent_id FROM departments'),
+    pool.query(
+      `SELECT COALESCE(e.primary_department_id, u.department_id) AS dept_id
+       FROM users u
+       LEFT JOIN employees e ON e.id = u.employee_id
+       WHERE u.id = ? LIMIT 1`,
+      [reqUser.id]
+    ),
+    getPermissionsForRole(reqUser.role),
+    getLeadershipAllowedDepartmentIds(),
+  ]);
+
+  const deptById = new Map(depts.map((d) => [Number(d.id), d]));
+  const permSet = new Set(perms);
+  const leadershipDeptSet = new Set(leadershipDeptIds.map((id) => Number(id)));
+
+  const userDeptId = userRows[0]?.dept_id ? Number(userRows[0].dept_id) : null;
+  const allowedDeptIds = new Set(getDescendantDepartmentIds(userDeptId, depts));
+  const userChain = userDeptId ? getDeptAncestors(userDeptId, deptById) : [];
+
+  const hasRoleLeadershipPerm = permSet.has('schedule.manage_leadership');
+  const hasDeptLeadershipGrant = userChain.some((d) => leadershipDeptSet.has(Number(d.id)));
+  const canManageLeadership = hasRoleLeadershipPerm || hasDeptLeadershipGrant;
+
+  return {
+    isAdmin: false,
+    canManageSchedule: permSet.has('schedule.manage') || canManageLeadership,
+    canManageSlots: permSet.has('slots.manage'),
+    canManageLeadership,
+    userDeptId,
+    allowedDeptIds,
+    deptById,
+  };
+}
+
+function checkDepartmentWritePermission(scope, targetDepartmentId, { requireSlotManage = false } = {}) {
+  if (scope.isAdmin) return { allowed: true };
+  const targetId = Number(targetDepartmentId);
+  const chain = getDeptAncestors(targetId, scope.deptById);
+  const isLeadershipDept = chain.some((d) => LEADERSHIP_DEPT_CODES.has(String(d.code || '').toUpperCase()));
+
+  if (isLeadershipDept) {
+    if (!scope.canManageLeadership) {
+      return {
+        allowed: false,
+        message: 'Bạn chưa được cấp quyền xếp lịch Ban lãnh đạo & Lịch họp (liên hệ Quản trị viên cấu hình trong mục Phân quyền).',
+      };
+    }
+    return { allowed: true };
+  }
+
+  if (requireSlotManage && !scope.canManageSlots) {
+    return {
+      allowed: false,
+      message: 'Vai trò của bạn chưa được cấp quyền cấu hình định biên vị trí.',
+    };
+  }
+
+  if (!scope.canManageSchedule) {
+    return {
+      allowed: false,
+      message: 'Vai trò của bạn chưa được cấp quyền xếp lịch.',
+    };
+  }
+
+  if (!scope.userDeptId) {
+    return {
+      allowed: false,
+      message: 'Tài khoản chưa được gắn khoa/phòng trực thuộc nên không thể xếp ca.',
+    };
+  }
+
+  if (!scope.allowedDeptIds.has(targetId)) {
+    return {
+      allowed: false,
+      message: 'Bạn chỉ được phép xếp ca cho khoa/phòng mà bạn trực thuộc.',
+    };
+  }
+
+  return { allowed: true };
+}
 
 let tablesEnsured = false;
 
@@ -36,9 +147,11 @@ async function ensureScheduleTables() {
     CREATE TABLE IF NOT EXISTS schedule_slots (
       id INT UNSIGNED NOT NULL AUTO_INCREMENT,
       department_id INT UNSIGNED NOT NULL,
-      job_title_id INT UNSIGNED NOT NULL,
+      job_title_id INT UNSIGNED NULL,
       shift_id INT UNSIGNED NOT NULL,
       duty_name VARCHAR(150) NOT NULL,
+      slot_kind ENUM('staff', 'note') NOT NULL DEFAULT 'staff',
+      skip_conflict_check TINYINT(1) NOT NULL DEFAULT 0,
       headcount INT UNSIGNED NOT NULL DEFAULT 1,
       sort_order INT NOT NULL DEFAULT 0,
       is_active TINYINT(1) NOT NULL DEFAULT 1,
@@ -54,13 +167,30 @@ async function ensureScheduleTables() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  // Safe schema upgrades for existing databases
+  const [slotCols] = await pool.query('SHOW COLUMNS FROM schedule_slots');
+  const slotColMap = new Map(slotCols.map((c) => [c.Field, c]));
+  if (!slotColMap.has('slot_kind')) {
+    await pool.query(
+      `ALTER TABLE schedule_slots ADD COLUMN slot_kind ENUM('staff', 'note') NOT NULL DEFAULT 'staff' AFTER duty_name`
+    );
+  }
+  if (!slotColMap.has('skip_conflict_check')) {
+    await pool.query(
+      `ALTER TABLE schedule_slots ADD COLUMN skip_conflict_check TINYINT(1) NOT NULL DEFAULT 0 AFTER slot_kind`
+    );
+  }
+  if (slotColMap.get('job_title_id')?.Null === 'NO') {
+    await pool.query(`ALTER TABLE schedule_slots MODIFY COLUMN job_title_id INT UNSIGNED NULL`);
+  }
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS assignments (
       id INT UNSIGNED NOT NULL AUTO_INCREMENT,
       work_date DATE NOT NULL,
       schedule_slot_id INT UNSIGNED NOT NULL,
       slot_index INT UNSIGNED NOT NULL DEFAULT 1,
-      employee_id INT UNSIGNED NOT NULL,
+      employee_id INT UNSIGNED NULL,
       note VARCHAR(255) NULL,
       updated_by INT UNSIGNED NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -73,6 +203,12 @@ async function ensureScheduleTables() {
       CONSTRAINT fk_assign_emp FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE RESTRICT ON UPDATE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  const [assignCols] = await pool.query('SHOW COLUMNS FROM assignments');
+  const assignColMap = new Map(assignCols.map((c) => [c.Field, c]));
+  if (assignColMap.get('employee_id')?.Null === 'NO') {
+    await pool.query(`ALTER TABLE assignments MODIFY COLUMN employee_id INT UNSIGNED NULL`);
+  }
 
   // Seed default Thuận Mỹ schedule slots if empty
   const [cnt] = await pool.query('SELECT COUNT(*) AS cnt FROM schedule_slots');
@@ -149,6 +285,56 @@ async function ensureScheduleTables() {
     }
   }
 
+  // Ensure leadership, meeting, and KHTH departments/slots exist and appear at the top (idempotent)
+  await pool.query(
+    `INSERT IGNORE INTO departments (code, name, parent_id, sort_order, description) VALUES
+      ('LANH_DAO', 'Trực và ký giấy LĐ',      NULL, -2, 'Lịch làm việc, ký giấy và trực lãnh đạo'),
+      ('LICH_HOP', 'LỊCH HỌP',                NULL, -1, 'Lịch họp Sáng / Chiều dạng ghi chú tự do'),
+      ('KHTH',     'Phòng Kế hoạch Tổng hợp', NULL, 10, 'Đơn vị quản lý lịch trực Ban lãnh đạo và Lịch họp')`
+  );
+  await pool.query(`UPDATE departments SET sort_order = -2 WHERE code = 'LANH_DAO' AND sort_order > -2`);
+  await pool.query(`UPDATE departments SET sort_order = -1 WHERE code = 'LICH_HOP' AND sort_order > -1`);
+  {
+    const [depts] = await pool.query('SELECT id, code FROM departments');
+    const [titles] = await pool.query('SELECT id, code FROM job_titles');
+    const [shifts] = await pool.query('SELECT id, code FROM shifts');
+    const deptMap = new Map(depts.map((d) => [String(d.code).toUpperCase(), d.id]));
+    const titleMap = new Map(titles.map((t) => [String(t.code).toUpperCase(), t.id]));
+    const shiftMap = new Map(shifts.map((s) => [String(s.code).toUpperCase(), s.id]));
+
+    const leadershipRows = [
+      // [deptCode, titleCode (null for note), shiftCode, dutyName, slotKind, skipConflict, headcount, sortOrder]
+      ['LANH_DAO', 'BS', 'HC_NGAY',  'Lịch làm việc GM',               'staff', 1, 1, -8],
+      ['LANH_DAO', 'BS', 'HC_NGAY',  'Lịch làm việc MD',               'staff', 1, 1, -7],
+      ['LANH_DAO', 'BS', 'HC_NGAY',  'Lịch làm việc Trưởng phòng KHTH','staff', 1, 1, -6],
+      ['LANH_DAO', 'BS', 'TRUC_DEM', 'Trực Lãnh Đạo',                  'staff', 1, 1, -5],
+      ['LANH_DAO', 'BS', 'TRUC_DEM', 'Trực Trưởng tua',                'staff', 1, 1, -4],
+      ['LANH_DAO', 'DD', 'TRUC_DEM', 'Điều dưỡng trưởng tua',          'staff', 1, 1, -3],
+      ['LICH_HOP', null, 'HC_SANG',  'Sáng',                           'note',  1, 1, -2],
+      ['LICH_HOP', null, 'HC_CHIEU', 'Chiều',                          'note',  1, 1, -1],
+    ];
+
+    for (const [dCode, tCode, sCode, dutyName, slotKind, skipConflict, headcount, sortOrder] of leadershipRows) {
+      const dId = deptMap.get(dCode);
+      const tId = tCode ? titleMap.get(tCode) : null;
+      const sId = shiftMap.get(sCode);
+      if (!dId || !sId || (tCode && !tId)) continue;
+      const [exists] = await pool.query(
+        'SELECT id, sort_order FROM schedule_slots WHERE department_id = ? AND duty_name = ? LIMIT 1',
+        [dId, dutyName]
+      );
+      if (exists.length === 0) {
+        await pool.query(
+          `INSERT INTO schedule_slots (department_id, job_title_id, shift_id, duty_name, slot_kind, skip_conflict_check, headcount, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [dId, tId, sId, dutyName, slotKind, skipConflict, headcount, sortOrder]
+        );
+      } else if (Number(exists[0].sort_order) >= 0) {
+        await pool.query('UPDATE schedule_slots SET sort_order = ? WHERE id = ?', [sortOrder, exists[0].id]);
+      }
+    }
+  }
+
   tablesEnsured = true;
 }
 
@@ -169,7 +355,7 @@ router.get('/slots', requireAuth, async (req, res) => {
       JOIN departments d ON d.id = sl.department_id
       LEFT JOIN departments p ON p.id = d.parent_id
       LEFT JOIN departments gp ON gp.id = p.parent_id
-      JOIN job_titles jt ON jt.id = sl.job_title_id
+      LEFT JOIN job_titles jt ON jt.id = sl.job_title_id
       JOIN shifts sh ON sh.id = sl.shift_id
       ORDER BY sl.sort_order ASC, sl.id ASC
     `);
@@ -180,17 +366,43 @@ router.get('/slots', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/slots', requireAuth, requireRole('admin', 'manager'), async (req, res) => {
+router.post('/slots', requireAuth, async (req, res) => {
   try {
     await ensureScheduleTables();
-    const { department_id, job_title_id, shift_id, duty_name, headcount = 1, sort_order = 0, is_active = 1 } = req.body || {};
-    if (!department_id || !job_title_id || !shift_id || !duty_name?.trim()) {
-      return res.status(400).json({ message: 'Vui lòng nhập đầy đủ khoa/phòng, chức danh, ca và tên nhiệm vụ.' });
+    const {
+      department_id,
+      job_title_id = null,
+      shift_id,
+      duty_name,
+      slot_kind = 'staff',
+      skip_conflict_check = 0,
+      headcount = 1,
+      sort_order = 0,
+      is_active = 1,
+    } = req.body || {};
+    const kind = slot_kind === 'note' ? 'note' : 'staff';
+    if (!department_id || !shift_id || !duty_name?.trim() || (kind === 'staff' && !job_title_id)) {
+      return res.status(400).json({ message: 'Vui lòng nhập đầy đủ khoa/phòng, chức danh (nếu phân nhân viên), ca và tên nhiệm vụ.' });
+    }
+    const scope = await getUserScheduleScope(req.user);
+    const perm = checkDepartmentWritePermission(scope, department_id, { requireSlotManage: true });
+    if (!perm.allowed) {
+      return res.status(403).json({ message: perm.message });
     }
     const [result] = await pool.query(
-      `INSERT INTO schedule_slots (department_id, job_title_id, shift_id, duty_name, headcount, sort_order, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [Number(department_id), Number(job_title_id), Number(shift_id), duty_name.trim(), Math.max(1, Number(headcount) || 1), Number(sort_order) || 0, is_active ? 1 : 0]
+      `INSERT INTO schedule_slots (department_id, job_title_id, shift_id, duty_name, slot_kind, skip_conflict_check, headcount, sort_order, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        Number(department_id),
+        kind === 'note' ? (job_title_id ? Number(job_title_id) : null) : Number(job_title_id),
+        Number(shift_id),
+        duty_name.trim(),
+        kind,
+        kind === 'note' || skip_conflict_check ? 1 : 0,
+        Math.max(1, Number(headcount) || 1),
+        Number(sort_order) || 0,
+        is_active ? 1 : 0,
+      ]
     );
     const [rows] = await pool.query('SELECT * FROM schedule_slots WHERE id = ?', [result.insertId]);
     return res.status(201).json(rows[0]);
@@ -200,19 +412,52 @@ router.post('/slots', requireAuth, requireRole('admin', 'manager'), async (req, 
   }
 });
 
-router.put('/slots/:id', requireAuth, requireRole('admin', 'manager'), async (req, res) => {
+router.put('/slots/:id', requireAuth, async (req, res) => {
   try {
     await ensureScheduleTables();
     const id = Number(req.params.id);
-    const { department_id, job_title_id, shift_id, duty_name, headcount = 1, sort_order = 0, is_active = 1 } = req.body || {};
-    if (!department_id || !job_title_id || !shift_id || !duty_name?.trim()) {
-      return res.status(400).json({ message: 'Vui lòng nhập đầy đủ khoa/phòng, chức danh, ca và tên nhiệm vụ.' });
+    const {
+      department_id,
+      job_title_id = null,
+      shift_id,
+      duty_name,
+      slot_kind = 'staff',
+      skip_conflict_check = 0,
+      headcount = 1,
+      sort_order = 0,
+      is_active = 1,
+    } = req.body || {};
+    const kind = slot_kind === 'note' ? 'note' : 'staff';
+    if (!department_id || !shift_id || !duty_name?.trim() || (kind === 'staff' && !job_title_id)) {
+      return res.status(400).json({ message: 'Vui lòng nhập đầy đủ khoa/phòng, chức danh (nếu phân nhân viên), ca và tên nhiệm vụ.' });
+    }
+    const [existingRows] = await pool.query('SELECT department_id FROM schedule_slots WHERE id = ?', [id]);
+    if (!existingRows[0]) return res.status(404).json({ message: 'Không tìm thấy vị trí phân ca.' });
+    const scope = await getUserScheduleScope(req.user);
+    const permOld = checkDepartmentWritePermission(scope, existingRows[0].department_id, { requireSlotManage: true });
+    if (!permOld.allowed) {
+      return res.status(403).json({ message: permOld.message });
+    }
+    const permNew = checkDepartmentWritePermission(scope, department_id, { requireSlotManage: true });
+    if (!permNew.allowed) {
+      return res.status(403).json({ message: permNew.message });
     }
     await pool.query(
       `UPDATE schedule_slots
-       SET department_id = ?, job_title_id = ?, shift_id = ?, duty_name = ?, headcount = ?, sort_order = ?, is_active = ?
+       SET department_id = ?, job_title_id = ?, shift_id = ?, duty_name = ?, slot_kind = ?, skip_conflict_check = ?, headcount = ?, sort_order = ?, is_active = ?
        WHERE id = ?`,
-      [Number(department_id), Number(job_title_id), Number(shift_id), duty_name.trim(), Math.max(1, Number(headcount) || 1), Number(sort_order) || 0, is_active ? 1 : 0, id]
+      [
+        Number(department_id),
+        kind === 'note' ? (job_title_id ? Number(job_title_id) : null) : Number(job_title_id),
+        Number(shift_id),
+        duty_name.trim(),
+        kind,
+        kind === 'note' || skip_conflict_check ? 1 : 0,
+        Math.max(1, Number(headcount) || 1),
+        Number(sort_order) || 0,
+        is_active ? 1 : 0,
+        id,
+      ]
     );
     const [rows] = await pool.query('SELECT * FROM schedule_slots WHERE id = ?', [id]);
     if (!rows[0]) return res.status(404).json({ message: 'Không tìm thấy vị trí phân ca.' });
@@ -223,10 +468,17 @@ router.put('/slots/:id', requireAuth, requireRole('admin', 'manager'), async (re
   }
 });
 
-router.delete('/slots/:id', requireAuth, requireRole('admin', 'manager'), async (req, res) => {
+router.delete('/slots/:id', requireAuth, async (req, res) => {
   try {
     await ensureScheduleTables();
     const id = Number(req.params.id);
+    const [existingRows] = await pool.query('SELECT department_id FROM schedule_slots WHERE id = ?', [id]);
+    if (!existingRows[0]) return res.status(404).json({ message: 'Không tìm thấy vị trí phân ca.' });
+    const scope = await getUserScheduleScope(req.user);
+    const perm = checkDepartmentWritePermission(scope, existingRows[0].department_id);
+    if (!perm.allowed) {
+      return res.status(403).json({ message: perm.message });
+    }
     const [used] = await pool.query('SELECT COUNT(*) AS cnt FROM assignments WHERE schedule_slot_id = ?', [id]);
     if (Number(used[0]?.cnt || 0) > 0) {
       return res.status(409).json({ message: 'Không thể xóa vì vị trí này đã có dữ liệu phân ca.' });
@@ -255,8 +507,8 @@ router.get('/assignments', requireAuth, async (req, res) => {
               d.name AS employee_department_name,
               jt.code AS job_title_code, jt.name AS job_title_name, jt.color AS job_title_color
        FROM assignments a
-       JOIN employees e ON e.id = a.employee_id
-       JOIN job_titles jt ON jt.id = e.job_title_id
+       LEFT JOIN employees e ON e.id = a.employee_id
+       LEFT JOIN job_titles jt ON jt.id = e.job_title_id
        LEFT JOIN departments d ON d.id = e.primary_department_id
        WHERE a.work_date BETWEEN ? AND ?`,
       [start, end]
@@ -268,15 +520,27 @@ router.get('/assignments', requireAuth, async (req, res) => {
   }
 });
 
-router.put('/assignments', requireAuth, requireRole('admin', 'manager'), async (req, res) => {
+router.put('/assignments', requireAuth, async (req, res) => {
   try {
     await ensureScheduleTables();
     const { work_date, schedule_slot_id, slot_index = 1, employee_id = null, note = null } = req.body || {};
     if (!work_date || !schedule_slot_id) {
       return res.status(400).json({ message: 'Thiếu ngày hoặc vị trí phân ca.' });
     }
+    const [slotRows] = await pool.query('SELECT department_id FROM schedule_slots WHERE id = ?', [Number(schedule_slot_id)]);
+    if (!slotRows[0]) {
+      return res.status(404).json({ message: 'Không tìm thấy vị trí phân ca.' });
+    }
+    const scope = await getUserScheduleScope(req.user);
+    const perm = checkDepartmentWritePermission(scope, slotRows[0].department_id);
+    if (!perm.allowed) {
+      return res.status(403).json({ message: perm.message });
+    }
     const idx = Math.max(1, Number(slot_index) || 1);
-    if (!employee_id) {
+    const cleanNote = typeof note === 'string' ? note.trim() : '';
+    const empId = employee_id ? Number(employee_id) : null;
+
+    if (!empId && !cleanNote) {
       await pool.query(
         'DELETE FROM assignments WHERE work_date = ? AND schedule_slot_id = ? AND slot_index = ?',
         [work_date, Number(schedule_slot_id), idx]
@@ -288,7 +552,7 @@ router.put('/assignments', requireAuth, requireRole('admin', 'manager'), async (
       `INSERT INTO assignments (work_date, schedule_slot_id, slot_index, employee_id, note, updated_by)
        VALUES (?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE employee_id = VALUES(employee_id), note = VALUES(note), updated_by = VALUES(updated_by)`,
-      [work_date, Number(schedule_slot_id), idx, Number(employee_id), note || null, req.user.id]
+      [work_date, Number(schedule_slot_id), idx, empId, cleanNote || null, req.user.id]
     );
     return res.json({ ok: true });
   } catch (err) {
@@ -297,7 +561,7 @@ router.put('/assignments', requireAuth, requireRole('admin', 'manager'), async (
   }
 });
 
-router.post('/copy-week', requireAuth, requireRole('admin', 'manager'), async (req, res) => {
+router.post('/copy-week', requireAuth, async (req, res) => {
   try {
     await ensureScheduleTables();
     const { from_start, to_start } = req.body || {};
@@ -313,13 +577,24 @@ router.post('/copy-week', requireAuth, requireRole('admin', 'manager'), async (r
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
     const [sourceRows] = await pool.query(
-      `SELECT DATE_FORMAT(work_date, '%Y-%m-%d') AS work_date, schedule_slot_id, slot_index, employee_id, note
-       FROM assignments WHERE work_date BETWEEN ? AND ?`,
+      `SELECT DATE_FORMAT(a.work_date, '%Y-%m-%d') AS work_date, a.schedule_slot_id, a.slot_index, a.employee_id, a.note,
+              sl.department_id
+       FROM assignments a
+       JOIN schedule_slots sl ON sl.id = a.schedule_slot_id
+       WHERE a.work_date BETWEEN ? AND ?`,
       [fmt(fromDate), fmt(fromEnd)]
     );
 
+    const scope = await getUserScheduleScope(req.user);
+    const allowedRows = sourceRows.filter((row) => checkDepartmentWritePermission(scope, row.department_id).allowed);
+    if (sourceRows.length > 0 && allowedRows.length === 0) {
+      return res.status(403).json({
+        message: 'Bạn không có quyền sao chép lịch của các khoa/phòng trong tuần trước.',
+      });
+    }
+
     let copied = 0;
-    for (const row of sourceRows) {
+    for (const row of allowedRows) {
       const src = new Date(`${row.work_date}T00:00:00`);
       const offsetDays = Math.round((src - fromDate) / 86400000);
       const target = new Date(toDate);

@@ -95,7 +95,7 @@ function getDeptDisplayName(slot) {
 }
 
 function attachRowSpans(rows) {
-  const result = rows.map((r) => ({ ...r, rootSpan: 0, deptSpan: 0 }));
+  const result = rows.map((r) => ({ ...r, rootSpan: 0, deptSpan: 0, timeSpan: 0 }));
   let i = 0;
   while (i < result.length) {
     const root = getRootDeptName(result[i].slot);
@@ -109,6 +109,15 @@ function attachRowSpans(rows) {
       let m = k + 1;
       while (m < j && getDeptDisplayName(result[m].slot) === dept) m += 1;
       result[k].deptSpan = m - k;
+
+      let t = k;
+      while (t < m) {
+        const timeKey = `${result[t].slot.start_time}-${result[t].slot.end_time}`;
+        let u = t + 1;
+        while (u < m && `${result[u].slot.start_time}-${result[u].slot.end_time}` === timeKey) u += 1;
+        result[t].timeSpan = u - t;
+        t = u;
+      }
       k = m;
     }
     i = j;
@@ -140,7 +149,7 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
   const [hoverCard, setHoverCard] = useState(null); // { assign, x, y }
 
   function showHoverCard(e, assign) {
-    if (!assign) return;
+    if (!assign || !assign.employee_id) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const cardWidth = 260;
     const left = Math.min(Math.max(12, rect.left + rect.width / 2 - cardWidth / 2), window.innerWidth - cardWidth - 12);
@@ -211,8 +220,11 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
           const hasMatch = dateList.some((d) => {
             const assign = assignmentMap.get(`${d.key}|${slot.id}|${idx}`);
             if (!assign) return false;
+            if (slot.slot_kind === 'note') {
+              return String(assign.note || '').toLowerCase().includes(q);
+            }
             const display = formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat);
-            return `${assign.employee_name} ${display} ${assign.employee_code}`.toLowerCase().includes(q);
+            return `${assign.employee_name || ''} ${display} ${assign.employee_code || ''}`.toLowerCase().includes(q);
           });
           if (!hasMatch) continue;
         }
@@ -257,15 +269,18 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
       const obj = {
         'Chuyên khoa': getRootDeptName(slot),
         'Khoa / Phòng': getDeptDisplayName(slot),
-        'Chức danh': slot.job_title_code,
+        'Chức danh': slot.slot_kind === 'note' ? 'Họp' : slot.job_title_code,
         'Nhiệm vụ / Vị trí': slot.headcount > 1 ? `${slot.duty_name} #${slotIndex}` : slot.duty_name,
         'Thời gian': `${slot.start_time}–${slot.end_time}`,
       };
       dateList.forEach((d) => {
         const assign = assignmentMap.get(`${d.key}|${slot.id}|${slotIndex}`);
-        obj[`${d.label} (${d.weekday})`] = assign
-          ? formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat)
-          : '';
+        obj[`${d.label} (${d.weekday})`] =
+          slot.slot_kind === 'note'
+            ? assign?.note || ''
+            : assign?.employee_name
+            ? formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat)
+            : '';
       });
       return obj;
     });
@@ -491,7 +506,7 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
                 </tr>
               </thead>
               <tbody>
-                {matrixRows.map(({ rowKey, slot, slotIndex, isNight, rootSpan, deptSpan }) => (
+                {matrixRows.map(({ rowKey, slot, slotIndex, isNight, rootSpan, deptSpan, timeSpan }) => (
                   <tr key={rowKey} className={isNight ? 'matrix-row-night' : 'matrix-row-day'}>
                     {rootSpan > 0 && (
                       <td
@@ -524,9 +539,15 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
                       </td>
                     )}
                     <td className="matrix-sticky" style={{ left: stickyLeft.jobTitle, textAlign: 'center' }}>
-                      <span className="badge-title" style={{ background: slot.job_title_color || '#0F4C5C' }}>
-                        {slot.job_title_code}
-                      </span>
+                      {slot.slot_kind === 'note' ? (
+                        <span className="badge-title" style={{ background: '#475569' }}>
+                          Họp
+                        </span>
+                      ) : (
+                        <span className="badge-title" style={{ background: slot.job_title_color || '#0F4C5C' }}>
+                          {slot.job_title_code}
+                        </span>
+                      )}
                     </td>
                     <td className="matrix-sticky" style={{ left: stickyLeft.duty }} title={slot.duty_name}>
                       {slot.duty_name}
@@ -536,46 +557,59 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
                         </span>
                       )}
                     </td>
-                    <td
-                      className="matrix-sticky"
-                      style={{
-                        left: stickyLeft.time,
-                        textAlign: 'center',
-                        fontVariantNumeric: 'tabular-nums',
-                        borderRight: '2px solid #9ec2cb',
-                      }}
-                    >
-                      {slot.start_time}–{slot.end_time}
-                    </td>
+                    {timeSpan > 0 && (
+                      <td
+                        rowSpan={timeSpan}
+                        className="matrix-sticky"
+                        style={{
+                          left: stickyLeft.time,
+                          textAlign: 'center',
+                          verticalAlign: 'middle',
+                          fontVariantNumeric: 'tabular-nums',
+                          borderRight: '2px solid #9ec2cb',
+                        }}
+                      >
+                        {slot.start_time}–{slot.end_time}
+                      </td>
+                    )}
 
                     {dateList.map((d, dIdx) => {
                       const cellKey = `${d.key}|${slot.id}|${slotIndex}`;
                       const assign = assignmentMap.get(cellKey);
-                      const displayName = assign
+                      const isNoteSlot = slot.slot_kind === 'note';
+                      const displayText = isNoteSlot
+                        ? assign?.note || ''
+                        : assign?.employee_name
                         ? formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat)
                         : '';
                       const isMatch =
                         searchEmp.trim() &&
                         assign &&
-                        `${assign.employee_name} ${displayName} ${assign.employee_code}`
-                          .toLowerCase()
-                          .includes(searchEmp.trim().toLowerCase());
+                        (isNoteSlot
+                          ? String(assign.note || '').toLowerCase()
+                          : `${assign.employee_name || ''} ${displayText} ${assign.employee_code || ''}`.toLowerCase()
+                        ).includes(searchEmp.trim().toLowerCase());
 
                       return (
                         <td
                           key={cellKey}
                           className={!isNight && dIdx % 2 === 1 ? 'day-alt' : ''}
                           style={{
-                            textAlign: 'center',
-                            fontWeight: isMatch ? 700 : displayName ? 500 : 400,
+                            textAlign: isNoteSlot && displayText ? 'left' : 'center',
+                            whiteSpace: isNoteSlot && displayText ? 'normal' : undefined,
+                            lineHeight: isNoteSlot && displayText ? 1.25 : undefined,
+                            fontSize: isNoteSlot && displayText ? 11.5 : undefined,
+                            padding: isNoteSlot && displayText ? '4px 6px' : undefined,
+                            fontWeight: isMatch ? 700 : displayText ? 500 : 400,
                             background: isMatch ? '#fef08a' : undefined,
-                            color: isMatch ? '#713f12' : displayName ? 'var(--text)' : '#cbd5e1',
+                            color: isMatch ? '#713f12' : displayText ? 'var(--text)' : '#cbd5e1',
                             cursor: assign ? 'default' : undefined,
                           }}
-                          onMouseEnter={assign ? (e) => showHoverCard(e, assign) : undefined}
-                          onMouseLeave={assign ? () => setHoverCard(null) : undefined}
+                          title={isNoteSlot && displayText ? displayText : undefined}
+                          onMouseEnter={!isNoteSlot && assign?.employee_id ? (e) => showHoverCard(e, assign) : undefined}
+                          onMouseLeave={!isNoteSlot && assign?.employee_id ? () => setHoverCard(null) : undefined}
                         >
-                          {displayName || '—'}
+                          {displayText || '—'}
                         </td>
                       );
                     })}

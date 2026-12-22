@@ -16,7 +16,10 @@ INSERT IGNORE INTO `departments` (`id`, `code`, `name`, `parent_id`, `sort_order
   (4,  'CLS',     'Cận lâm sàng',          NULL, 4, 'Xét nghiệm & Chẩn đoán hình ảnh'),
   (5,  'NHI',     'Nhi khoa',              NULL, 5, 'Nhi khoa & Sơ sinh'),
   (6,  'NOI',     'Nội khoa',              NULL, 6, 'Hệ Nội khoa'),
-  (7,  'CAPCUU',  'Khoa Cấp cứu',          NULL, 7, 'Cấp cứu 24/7');
+  (7,  'CAPCUU',   'Khoa Cấp cứu',              NULL, 7, 'Cấp cứu 24/7'),
+  (8,  'LANH_DAO', 'Trực và ký giấy LĐ',        NULL, -2, 'Lịch làm việc, ký giấy và trực lãnh đạo'),
+  (9,  'LICH_HOP', 'LỊCH HỌP',                  NULL, -1, 'Lịch họp Sáng / Chiều dạng ghi chú tự do'),
+  (10, 'KHTH',     'Phòng Kế hoạch Tổng hợp',   NULL, 10, 'Đơn vị quản lý lịch trực Ban lãnh đạo và Lịch họp');
 
 -- Khoa / Phòng cấp 2 (Đơn vị thuộc Chuyên khoa)
 INSERT IGNORE INTO `departments` (`id`, `code`, `name`, `parent_id`, `sort_order`) VALUES

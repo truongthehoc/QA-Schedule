@@ -849,10 +849,11 @@ export const api = {
       return {
         role: 'admin',
         permissions: [
-          'overview.view', 'schedule.view', 'schedule.manage', 'slots.manage',
+          'overview.view', 'schedule.view', 'schedule.manage', 'schedule.manage_leadership', 'slots.manage',
           'departments.manage', 'job_titles.manage', 'employees.manage',
           'shifts.manage', 'users.manage', 'roles.manage', 'settings.manage',
         ],
+        leadershipDepartmentIds: [],
       };
     }
     return request('/permissions/me');
@@ -904,12 +905,18 @@ export const api = {
     }
     return request('/permissions');
   },
-  async savePermissionsMatrix(matrix) {
+  async savePermissionsMatrix(matrix, leadershipDepartmentIds = null) {
     if (isDemoMode()) {
       localStorage.setItem('qa_schedule_demo_perms', JSON.stringify(matrix));
-      return { ok: true, message: 'Đã lưu phân quyền vai trò.' };
+      if (Array.isArray(leadershipDepartmentIds)) {
+        localStorage.setItem('qa_schedule_demo_leadership_depts', JSON.stringify(leadershipDepartmentIds));
+      }
+      return { ok: true, message: 'Đã lưu phân quyền vai trò và phòng ban.' };
     }
-    return request('/permissions', { method: 'PUT', body: JSON.stringify({ matrix }) });
+    return request('/permissions', {
+      method: 'PUT',
+      body: JSON.stringify({ matrix, leadershipDepartmentIds }),
+    });
   },
 
   // Audit logs

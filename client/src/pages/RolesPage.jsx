@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Lock, Save } from 'lucide-react';
+import { Building2, Lock, Save, Search } from 'lucide-react';
 import { api } from '../api.js';
 
-export default function RolesPage({ notify }) {
+export default function RolesPage({ departments = [], notify }) {
   const [roles, setRoles] = useState([]);
   const [catalog, setCatalog] = useState([]);
   const [matrix, setMatrix] = useState({});
+  const [leadershipDeptIds, setLeadershipDeptIds] = useState([]);
+  const [deptSearch, setDeptSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -15,6 +17,7 @@ export default function RolesPage({ notify }) {
       setRoles(data.roles || []);
       setCatalog(data.catalog || []);
       setMatrix(data.matrix || {});
+      setLeadershipDeptIds(Array.isArray(data.leadershipDepartmentIds) ? data.leadershipDepartmentIds.map(Number) : []);
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -50,11 +53,27 @@ export default function RolesPage({ notify }) {
     }));
   }
 
+  const filteredDepts = useMemo(() => {
+    const q = deptSearch.trim().toLowerCase();
+    const list = departments.filter(
+      (d) => !d.parent_id && !['LANH_DAO', 'LICH_HOP'].includes(String(d.code || '').toUpperCase())
+    );
+    if (!q) return list;
+    return list.filter((d) => `${d.code} ${d.name}`.toLowerCase().includes(q));
+  }, [departments, deptSearch]);
+
+  function toggleLeadershipDept(deptId) {
+    const id = Number(deptId);
+    setLeadershipDeptIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }
+
   async function handleSave() {
     setSaving(true);
     try {
-      await api.savePermissionsMatrix(matrix);
-      notify('Đã lưu phân quyền cho các nhóm vai trò.');
+      await api.savePermissionsMatrix(matrix, leadershipDeptIds);
+      notify('Đã lưu phân quyền cho các nhóm vai trò và phòng ban.');
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -162,6 +181,81 @@ export default function RolesPage({ notify }) {
             </table>
           </div>
         )}
+      </div>
+
+      <div className="panel" style={{ marginTop: 18 }}>
+        <div className="toolbar" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Building2 size={18} color="var(--primary)" />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 14.5 }}>
+                Phòng ban được phép xếp lịch Ban lãnh đạo &amp; Lịch họp
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Người dùng thuộc các phòng ban được bật bên dưới (hoặc có quyền <code>schedule.manage_leadership</code> ở ma trận trên) sẽ được xếp lịch nhóm <strong>Trực và ký giấy LĐ</strong> &amp; <strong>LỊCH HỌP</strong>.
+              </div>
+            </div>
+          </div>
+          <div className="search-wrap" style={{ minWidth: 240 }}>
+            <Search size={15} className="search-icon" />
+            <input
+              className="input with-icon"
+              value={deptSearch}
+              onChange={(e) => setDeptSearch(e.target.value)}
+              placeholder="Tìm mã hoặc tên phòng ban..."
+            />
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))',
+            gap: 10,
+            padding: '4px 16px 16px',
+          }}
+        >
+          {filteredDepts.map((d) => {
+            const checked = leadershipDeptIds.includes(Number(d.id));
+            return (
+              <label
+                key={d.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  border: `1px solid ${checked ? 'var(--primary)' : 'var(--border)'}`,
+                  background: checked ? '#f0fdfa' : '#fff',
+                  cursor: 'pointer',
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>{d.name}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    {d.code}
+                    {d.parent_name ? ` · ${d.parent_name}` : ''}
+                  </div>
+                </div>
+                <span className="switch switch-sm">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleLeadershipDept(d.id)}
+                  />
+                  <span className="switch-track" />
+                </span>
+              </label>
+            );
+          })}
+          {filteredDepts.length === 0 && (
+            <div className="empty-state" style={{ gridColumn: '1 / -1', padding: '18px 0' }}>
+              Không tìm thấy phòng ban phù hợp.
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
