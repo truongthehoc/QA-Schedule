@@ -3,6 +3,7 @@ import {
   CalendarRange,
   CheckCircle2,
   Database,
+  Globe,
   Info,
   Loader2,
   Palette,
@@ -16,6 +17,8 @@ import { api } from '../api.js';
 import {
   DEFAULT_PRIMARY_COLOR,
   DEFAULT_SECONDARY_COLOR,
+  applyDocumentTitle,
+  applySeoMeta,
   applyThemeColors,
   isValidHexColor,
   suggestSecondaryColors,
@@ -61,6 +64,10 @@ export default function SettingsPage({ settings, onSaved, notify }) {
   const [primaryColor, setPrimaryColor] = useState(settings?.theme_primary_color || DEFAULT_PRIMARY_COLOR);
   const [secondaryColor, setSecondaryColor] = useState(settings?.theme_secondary_color || DEFAULT_SECONDARY_COLOR);
   const [bgColor, setBgColor] = useState(settings?.theme_bg_color || '');
+  const [seoTitle, setSeoTitle] = useState(settings?.seo_title || 'Thuận Mỹ — Quản lý Danh mục & Xếp lịch Bệnh viện');
+  const [seoDescription, setSeoDescription] = useState(settings?.seo_description || '');
+  const [seoKeywords, setSeoKeywords] = useState(settings?.seo_keywords || '');
+  const [seoOgImage, setSeoOgImage] = useState(settings?.seo_og_image || '');
   const [saving, setSaving] = useState(false);
 
   // Database connection state
@@ -85,6 +92,10 @@ export default function SettingsPage({ settings, onSaved, notify }) {
     setPrimaryColor(settings?.theme_primary_color || DEFAULT_PRIMARY_COLOR);
     setSecondaryColor(settings?.theme_secondary_color || DEFAULT_SECONDARY_COLOR);
     setBgColor(settings?.theme_bg_color || '');
+    setSeoTitle(settings?.seo_title || 'Thuận Mỹ — Quản lý Danh mục & Xếp lịch Bệnh viện');
+    setSeoDescription(settings?.seo_description || '');
+    setSeoKeywords(settings?.seo_keywords || '');
+    setSeoOgImage(settings?.seo_og_image || '');
   }, [settings]);
 
   const secondarySuggestions = suggestSecondaryColors(primaryColor);
@@ -126,8 +137,14 @@ export default function SettingsPage({ settings, onSaved, notify }) {
         theme_primary_color: nextPrimary,
         theme_secondary_color: nextSecondary,
         theme_bg_color: nextBg,
+        seo_title: seoTitle.trim(),
+        seo_description: seoDescription.trim(),
+        seo_keywords: seoKeywords.trim(),
+        seo_og_image: seoOgImage.trim(),
       });
       applyThemeColors(nextPrimary, nextSecondary, nextBg);
+      applyDocumentTitle(updated.company_name, updated.app_name, updated.seo_title);
+      applySeoMeta(updated);
       onSaved(updated);
       notify('Đã lưu cấu hình & áp dụng màu chủ đạo hệ thống.');
     } catch (err) {
@@ -219,6 +236,14 @@ export default function SettingsPage({ settings, onSaved, notify }) {
         >
           <SlidersHorizontal size={15} />
           Tham số hệ thống
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'seo' ? 'active' : ''}`}
+          onClick={() => setTab('seo')}
+        >
+          <Globe size={15} />
+          SEO &amp; Chia sẻ
         </button>
         <button
           type="button"
@@ -628,6 +653,138 @@ export default function SettingsPage({ settings, onSaved, notify }) {
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'seo' && (
+        <div className="panel">
+          <div className="panel-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Globe size={17} color="var(--primary)" />
+              <h2 className="panel-title">Thông tin SEO &amp; Xem trước khi chia sẻ link</h2>
+            </div>
+          </div>
+          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+              Nội dung này hiển thị trên tiêu đề tab trình duyệt, kết quả tìm kiếm Google và khi gửi link qua <strong>Zalo, Messenger, Telegram, Facebook</strong> (backend tự chèn trực tiếp vào HTML).
+            </p>
+
+            <div className="field">
+              <label>
+                Tiêu đề SEO (Title / og:title)
+              </label>
+              <input
+                className="input"
+                value={seoTitle}
+                onChange={(e) => setSeoTitle(e.target.value)}
+                placeholder="VD: Thuận Mỹ — Quản lý Danh mục & Xếp lịch Bệnh viện"
+              />
+              <span className="field-hint">
+                Khuyến nghị 50–65 ký tự. Hiện tại: <strong>{seoTitle.trim().length}</strong> ký tự.
+              </span>
+            </div>
+
+            <div className="field">
+              <label>Mô tả ngắn (Meta description / og:description)</label>
+              <textarea
+                className="input"
+                rows={3}
+                value={seoDescription}
+                onChange={(e) => setSeoDescription(e.target.value)}
+                placeholder="Mô tả ngắn gọn chức năng hệ thống hiển thị dưới tiêu đề link..."
+                style={{ resize: 'vertical', lineHeight: 1.5 }}
+              />
+              <span className="field-hint">
+                Khuyến nghị 120–160 ký tự. Hiện tại: <strong>{seoDescription.trim().length}</strong> ký tự.
+              </span>
+            </div>
+
+            <div className="form-grid-2">
+              <div className="field">
+                <label>Từ khóa SEO (phân cách bằng dấu phẩy)</label>
+                <input
+                  className="input"
+                  value={seoKeywords}
+                  onChange={(e) => setSeoKeywords(e.target.value)}
+                  placeholder="xếp lịch, lịch trực, bệnh viện..."
+                />
+              </div>
+              <div className="field">
+                <label>Link ảnh đại diện chia sẻ (og:image — tùy chọn)</label>
+                <input
+                  className="input"
+                  value={seoOgImage}
+                  onChange={(e) => setSeoOgImage(e.target.value)}
+                  placeholder="Để trống để tự động dùng Logo hệ thống"
+                />
+                <span className="field-hint">
+                  {seoOgImage.trim()
+                    ? 'Đang dùng ảnh tùy chỉnh bên trên.'
+                    : settings?.company_logo
+                    ? 'Đang tự động dùng Logo hệ thống (/api/settings/og-image) làm ảnh đại diện SEO.'
+                    : 'Chưa có Logo hệ thống — hãy tải logo ở mục Cài đặt hệ thống hoặc dán link ảnh.'}
+                </span>
+              </div>
+            </div>
+
+            {/* Live link preview card */}
+            <div style={{ marginTop: 4 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 8 }}>
+                Xem trước thẻ chia sẻ link
+              </div>
+              <div
+                style={{
+                  maxWidth: 460,
+                  border: '1px solid var(--border)',
+                  borderRadius: 10,
+                  overflow: 'hidden',
+                  background: '#f3f4f6',
+                }}
+              >
+                {(seoOgImage.trim() || settings?.company_logo) && (
+                  <img
+                    src={seoOgImage.trim() || settings.company_logo}
+                    alt="OG Preview"
+                    style={{
+                      width: '100%',
+                      maxHeight: 200,
+                      objectFit: seoOgImage.trim() ? 'cover' : 'contain',
+                      background: '#ffffff',
+                      padding: seoOgImage.trim() ? 0 : 12,
+                      display: 'block',
+                    }}
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                )}
+                <div style={{ padding: '12px 14px' }}>
+                  <div style={{ fontWeight: 700, fontSize: 14.5, color: '#111827', lineHeight: 1.35 }}>
+                    {seoTitle.trim() || `${settings?.company_name || 'Thuận Mỹ'} — ${appName}`}
+                  </div>
+                  {seoDescription.trim() && (
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        color: '#4b5563',
+                        marginTop: 4,
+                        lineHeight: 1.4,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {seoDescription.trim()}
+                    </div>
+                  )}
+                  <div style={{ fontSize: 12, color: '#2563eb', marginTop: 5 }}>
+                    {typeof window !== 'undefined' ? window.location.host : 'minlab.site'}
+                  </div>
+                </div>
               </div>
             </div>
           </div>

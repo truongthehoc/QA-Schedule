@@ -15,6 +15,10 @@ const DEFAULT_SETTINGS = {
   theme_primary_color: '#0c4453',
   theme_secondary_color: '#dfeef1',
   theme_bg_color: '',
+  seo_title: 'Thuận Mỹ — Quản lý Danh mục & Xếp lịch Bệnh viện',
+  seo_description: 'Hệ thống quản lý danh mục khoa/phòng, chức danh, ca làm việc và xếp lịch trực bệnh viện.',
+  seo_keywords: 'xếp lịch, lịch trực, bệnh viện, quản lý ca',
+  seo_og_image: '',
 };
 
 const PUBLIC_KEYS = [
@@ -27,6 +31,10 @@ const PUBLIC_KEYS = [
   'theme_primary_color',
   'theme_secondary_color',
   'theme_bg_color',
+  'seo_title',
+  'seo_description',
+  'seo_keywords',
+  'seo_og_image',
 ];
 
 let ensured = false;
@@ -50,7 +58,7 @@ async function ensureTable() {
   ensured = true;
 }
 
-async function readAllSettings() {
+export async function readAllSettings() {
   await ensureTable();
   const [rows] = await pool.query('SELECT setting_key, setting_value FROM system_settings');
   const result = { ...DEFAULT_SETTINGS };
@@ -61,6 +69,28 @@ async function readAllSettings() {
   });
   return result;
 }
+
+// Public binary endpoint serving company_logo as a real HTTP image URL for og:image crawlers
+router.get('/og-image', async (req, res) => {
+  try {
+    const all = await readAllSettings();
+    const logo = String(all.company_logo || '').trim();
+    if (!logo) return res.status(404).end();
+    if (/^https?:\/\//i.test(logo)) {
+      return res.redirect(302, logo);
+    }
+    const match = logo.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+    if (!match) return res.status(404).end();
+    const mimeType = match[1];
+    const buffer = Buffer.from(match[2], 'base64');
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.send(buffer);
+  } catch (err) {
+    console.error('GET /settings/og-image error:', err);
+    return res.status(404).end();
+  }
+});
 
 // Public branding endpoint for Login page & Favicon before auth
 router.get('/public', async (req, res) => {
@@ -83,6 +113,10 @@ router.get('/public', async (req, res) => {
       theme_primary_color: DEFAULT_SETTINGS.theme_primary_color,
       theme_secondary_color: DEFAULT_SETTINGS.theme_secondary_color,
       theme_bg_color: '',
+      seo_title: DEFAULT_SETTINGS.seo_title,
+      seo_description: DEFAULT_SETTINGS.seo_description,
+      seo_keywords: DEFAULT_SETTINGS.seo_keywords,
+      seo_og_image: '',
     });
   }
 });

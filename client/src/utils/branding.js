@@ -82,11 +82,41 @@ export function applyFavicon(dataUrl) {
   link.href = dataUrl;
 }
 
-export function applyDocumentTitle(companyName, appName) {
+export function applyDocumentTitle(companyName, appName, seoTitle = '') {
+  const explicit = String(seoTitle || '').trim();
+  if (explicit) {
+    document.title = explicit;
+    return;
+  }
   const parts = [companyName, appName].filter((s) => String(s || '').trim());
   if (parts.length) {
     document.title = parts.join(' — ');
   }
+}
+
+function setMetaTag(selector, attrName, attrValue, content) {
+  let el = document.querySelector(selector);
+  if (!content) {
+    if (el) el.remove();
+    return;
+  }
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attrName, attrValue);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+}
+
+export function applySeoMeta(settings = {}) {
+  const fallbackTitle = [settings.company_name, settings.app_name].filter((s) => String(s || '').trim()).join(' — ');
+  const title = String(settings.seo_title || '').trim() || fallbackTitle;
+  if (title) document.title = title;
+  setMetaTag('meta[name="description"]', 'name', 'description', String(settings.seo_description || '').trim());
+  setMetaTag('meta[name="keywords"]', 'name', 'keywords', String(settings.seo_keywords || '').trim());
+  setMetaTag('meta[property="og:title"]', 'property', 'og:title', title);
+  setMetaTag('meta[property="og:description"]', 'property', 'og:description', String(settings.seo_description || '').trim());
+  setMetaTag('meta[property="og:image"]', 'property', 'og:image', String(settings.seo_og_image || '').trim());
 }
 
 export function compressLogoImage(file, maxDimension = 512) {
