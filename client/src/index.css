@@ -1612,6 +1612,14 @@ table.matrix-table td {
   background: #fbe7ec;
 }
 
+table.matrix-table tbody tr.matrix-group-start > td {
+  border-top: 2px solid var(--table-head-border) !important;
+}
+
+table.matrix-table tbody tr.matrix-dept-start > td {
+  border-top: 1.5px solid var(--border-strong) !important;
+}
+
 .picker-item {
   width: 100%;
   border: 1px solid var(--border);

@@ -96,10 +96,18 @@ function getDeptDisplayName(slot) {
 }
 
 function attachRowSpans(rows) {
-  const result = rows.map((r) => ({ ...r, rootSpan: 0, deptSpan: 0, timeSpan: 0 }));
+  const result = rows.map((r) => ({
+    ...r,
+    rootSpan: 0,
+    deptSpan: 0,
+    timeSpan: 0,
+    isGroupStart: false,
+    isDeptStart: false,
+  }));
   let i = 0;
   while (i < result.length) {
     const root = getRootDeptName(result[i].slot);
+    if (i > 0) result[i].isGroupStart = true;
     let j = i + 1;
     while (j < result.length && getRootDeptName(result[j].slot) === root) j += 1;
     result[i].rootSpan = j - i;
@@ -107,6 +115,7 @@ function attachRowSpans(rows) {
     let k = i;
     while (k < j) {
       const dept = getDeptDisplayName(result[k].slot);
+      if (k > i) result[k].isDeptStart = true;
       let m = k + 1;
       while (m < j && getDeptDisplayName(result[m].slot) === dept) m += 1;
       result[k].deptSpan = m - k;
@@ -1087,8 +1096,17 @@ export default function SchedulePage({
                   </tr>
                 </thead>
                 <tbody>
-                  {matrixRows.map(({ rowKey, slot, slotIndex, isNight, rootSpan, deptSpan, timeSpan }) => (
-                    <tr key={rowKey} className={isNight ? 'matrix-row-night' : 'matrix-row-day'}>
+                  {matrixRows.map(({ rowKey, slot, slotIndex, isNight, rootSpan, deptSpan, timeSpan, isGroupStart, isDeptStart }) => (
+                    <tr
+                      key={rowKey}
+                      className={[
+                        isNight ? 'matrix-row-night' : 'matrix-row-day',
+                        isGroupStart ? 'matrix-group-start' : '',
+                        isDeptStart ? 'matrix-dept-start' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
                       {rootSpan > 0 && (
                         <td
                           rowSpan={rootSpan}
