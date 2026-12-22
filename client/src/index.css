@@ -1613,11 +1613,15 @@ table.matrix-table td {
 }
 
 table.matrix-table tbody tr.matrix-group-start > td {
-  border-top: 2px solid var(--table-head-border) !important;
+  border-top: 2px solid #475569 !important;
 }
 
 table.matrix-table tbody tr.matrix-dept-start > td {
-  border-top: 1.5px solid var(--border-strong) !important;
+  border-top: 1.5px solid #64748b !important;
+}
+
+table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(.matrix-sticky-dept) {
+  border-top: 1.5px dashed #64748b !important;
 }
 
 .picker-item {

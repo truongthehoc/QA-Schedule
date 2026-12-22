@@ -103,6 +103,7 @@ function attachRowSpans(rows) {
     timeSpan: 0,
     isGroupStart: false,
     isDeptStart: false,
+    isDutyStart: false,
   }));
   let i = 0;
   while (i < result.length) {
@@ -119,6 +120,15 @@ function attachRowSpans(rows) {
       let m = k + 1;
       while (m < j && getDeptDisplayName(result[m].slot) === dept) m += 1;
       result[k].deptSpan = m - k;
+
+      let prevDuty = String(result[k].slot.duty_name || '').trim().toLowerCase();
+      for (let dIdx = k + 1; dIdx < m; dIdx += 1) {
+        const curDuty = String(result[dIdx].slot.duty_name || '').trim().toLowerCase();
+        if (curDuty !== prevDuty) {
+          result[dIdx].isDutyStart = true;
+          prevDuty = curDuty;
+        }
+      }
 
       let t = k;
       while (t < m) {
@@ -1096,13 +1106,14 @@ export default function SchedulePage({
                   </tr>
                 </thead>
                 <tbody>
-                  {matrixRows.map(({ rowKey, slot, slotIndex, isNight, rootSpan, deptSpan, timeSpan, isGroupStart, isDeptStart }) => (
+                  {matrixRows.map(({ rowKey, slot, slotIndex, isNight, rootSpan, deptSpan, timeSpan, isGroupStart, isDeptStart, isDutyStart }) => (
                     <tr
                       key={rowKey}
                       className={[
                         isNight ? 'matrix-row-night' : 'matrix-row-day',
                         isGroupStart ? 'matrix-group-start' : '',
                         isDeptStart ? 'matrix-dept-start' : '',
+                        isDutyStart ? 'matrix-duty-start' : '',
                       ]
                         .filter(Boolean)
                         .join(' ')}
