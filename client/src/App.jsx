@@ -12,6 +12,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -19,6 +20,7 @@ import {
   ShieldCheck,
   UserRound,
   Users,
+  X,
 } from 'lucide-react';
 import { api, getToken, isDemoMode } from './api.js';
 import { applyDocumentTitle, applyFavicon, applySeoMeta, applyThemeColors } from './utils/branding.js';
@@ -144,16 +146,33 @@ export default function App() {
   const [demo, setDemo] = useState(isDemoMode());
   const [page, setPageState] = useState(() => getPageFromHash());
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const setPage = useCallback((nextPage) => {
     const safePage = VALID_PAGE_IDS.has(nextPage) ? nextPage : 'overview';
     setPageState(safePage);
+    setMobileMenuOpen(false);
     window.location.hash = `#/${safePage}`;
   }, []);
 
   useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [mobileMenuOpen]);
+
+  useEffect(() => {
     function handleHashChange() {
       setPageState(getPageFromHash());
+      setMobileMenuOpen(false);
     }
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
@@ -383,9 +402,25 @@ export default function App() {
     items: group.items.filter((item) => !item.perm || canAccess(item.perm)),
   })).filter((group) => group.items.length > 0);
 
+  const mobilePrimaryNav = [
+    { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard, perm: 'overview.view' },
+    { id: 'public-schedule', label: 'Lịch trực', icon: CalendarRange, perm: 'schedule.view' },
+    { id: 'schedule', label: 'Xếp lịch', icon: CalendarClock, perm: 'schedule.manage' },
+    { id: 'employees', label: 'Nhân sự', icon: Users, perm: 'employees.manage' },
+  ]
+    .filter((item) => !item.perm || canAccess(item.perm))
+    .slice(0, 3);
+
   return (
-    <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
-      <aside className="sidebar">
+    <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${mobileMenuOpen ? 'mobile-menu-open' : ''}`}>
+      {mobileMenuOpen && (
+        <div
+          className="mobile-drawer-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+      <aside className={`sidebar ${mobileMenuOpen ? 'open' : ''}`} aria-label="Menu điều hướng">
         <div className="brand">
           {settings.company_logo ? (
             <img
@@ -408,42 +443,73 @@ export default function App() {
               <div className="brand-sub">{settings.app_name || 'Hệ thống Xếp lịch'}</div>
             </div>
           )}
+          <button
+            type="button"
+            className="icon-btn mobile-drawer-close"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Đóng menu"
+          >
+            <X size={18} />
+          </button>
         </div>
 
-        {visibleGroups.map((group, groupIdx) => (
-          <div
-            key={group.id}
-            style={
-              sidebarCollapsed && groupIdx > 0
-                ? { borderTop: '1px solid var(--border)', marginTop: 8, paddingTop: 8 }
-                : undefined
-            }
-          >
-            {!sidebarCollapsed && (
-              <div className="nav-group-label" style={groupIdx === 0 ? { paddingTop: 2 } : undefined}>
-                {group.label}
-              </div>
-            )}
-            <nav className="nav-list">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={sidebarCollapsed ? item.label : undefined}
-                    className={`nav-item ${page === item.id ? 'active' : ''}`}
-                    onClick={() => setPage(item.id)}
-                  >
-                    <Icon size={17} />
-                    {!sidebarCollapsed && <span>{item.label}</span>}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-        ))}
+        <div className="sidebar-scroll">
+          {visibleGroups.map((group, groupIdx) => (
+            <div
+              key={group.id}
+              style={
+                sidebarCollapsed && groupIdx > 0
+                  ? { borderTop: '1px solid var(--border)', marginTop: 8, paddingTop: 8 }
+                  : undefined
+              }
+            >
+              {!sidebarCollapsed && (
+                <div className="nav-group-label" style={groupIdx === 0 ? { paddingTop: 2 } : undefined}>
+                  {group.label}
+                </div>
+              )}
+              <nav className="nav-list">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={sidebarCollapsed ? item.label : undefined}
+                      className={`nav-item ${page === item.id ? 'active' : ''}`}
+                      onClick={() => setPage(item.id)}
+                    >
+                      <Icon size={17} />
+                      {!sidebarCollapsed && <span>{item.label}</span>}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          ))}
+        </div>
 
+        <div className="mobile-drawer-footer">
+          <button
+            type="button"
+            className="nav-item"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setProfileOpen(true);
+            }}
+          >
+            <UserRound size={17} />
+            <span>Thông tin tài khoản</span>
+          </button>
+          <button
+            type="button"
+            className="nav-item danger"
+            onClick={handleLogout}
+          >
+            <LogOut size={17} />
+            <span>Đăng xuất</span>
+          </button>
+        </div>
       </aside>
 
       <div className="app-content">
@@ -451,13 +517,25 @@ export default function App() {
           <div className="topbar-left">
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn desktop-sidebar-toggle"
               onClick={() => setSidebarCollapsed((prev) => !prev)}
               aria-label={sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
               title={sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
             >
               {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
             </button>
+            <button
+              type="button"
+              className="icon-btn mobile-menu-trigger"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Mở menu điều hướng"
+            >
+              <Menu size={20} />
+            </button>
+            <div className="mobile-topbar-title">
+              <div className="mobile-topbar-page">{activeNav?.label || settings.company_name || 'Thuận Mỹ'}</div>
+              <div className="mobile-topbar-sub">{settings.company_name || 'Thuận Mỹ'}</div>
+            </div>
           </div>
 
           <div className="topbar-right">
@@ -700,6 +778,38 @@ export default function App() {
       )}
 
       {toast && <div className={`toast ${toast.type}`}>{toast.message}</div>}
+
+      <nav className="mobile-bottom-nav" aria-label="Điều hướng nhanh">
+        {mobilePrimaryNav.map((item) => {
+          const Icon = item.icon;
+          const active = page === item.id;
+          return (
+            <button
+              key={`mob-${item.id}`}
+              type="button"
+              className={`mobile-bottom-item ${active ? 'active' : ''}`}
+              aria-current={active ? 'page' : undefined}
+              onClick={() => setPage(item.id)}
+            >
+              <span className="mobile-bottom-icon">
+                <Icon size={20} strokeWidth={active ? 2.3 : 1.9} />
+              </span>
+              <span className="mobile-bottom-label">{item.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          className={`mobile-bottom-item ${mobileMenuOpen ? 'active' : ''}`}
+          aria-expanded={mobileMenuOpen}
+          onClick={() => setMobileMenuOpen((prev) => !prev)}
+        >
+          <span className="mobile-bottom-icon">
+            <Menu size={20} strokeWidth={mobileMenuOpen ? 2.3 : 1.9} />
+          </span>
+          <span className="mobile-bottom-label">Thêm</span>
+        </button>
+      </nav>
     </div>
   );
 }

@@ -5,13 +5,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  LayoutList,
   Mail,
   Phone,
   Search,
+  Table2,
 } from 'lucide-react';
 import DateInputVN from '../components/DateInputVN.jsx';
 import { api } from '../api.js';
-import { formatScheduleName } from '../utils/format.js';
+import { formatScheduleName, SHIFT_TYPE_META } from '../utils/format.js';
 
 const WEEKDAY_VN = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 
@@ -158,6 +160,10 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
   const [searchEmp, setSearchEmp] = useState('');
   const [onlyMatchedRows, setOnlyMatchedRows] = useState(false);
   const [hoverCard, setHoverCard] = useState(null); // { assign, x, y }
+  const [viewMode, setViewMode] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth <= 768 ? 'agenda' : 'matrix'
+  );
+  const [selectedDateKey, setSelectedDateKey] = useState(() => formatDateKey(new Date()));
 
   function showHoverCard(e, assign) {
     if (!assign || !assign.employee_id) return;
@@ -175,6 +181,15 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
 
   const nameFormat = settings?.schedule_name_format || 'title_last_name';
   const dateList = useMemo(() => buildDateList(fromDate, toDate), [fromDate, toDate]);
+
+  useEffect(() => {
+    if (!dateList.length) return;
+    const exists = dateList.some((d) => d.key === selectedDateKey);
+    if (!exists) {
+      const todayItem = dateList.find((d) => d.isToday);
+      setSelectedDateKey(todayItem ? todayItem.key : dateList[0].key);
+    }
+  }, [dateList, selectedDateKey]);
 
   const loadData = useCallback(async () => {
     if (!dateList.length) return;
@@ -264,6 +279,48 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
       empty: Math.max(0, totalCells - filled),
     };
   }, [matrixRows, dateList, assignmentMap]);
+
+  const agendaGroups = useMemo(() => {
+    const q = searchEmp.trim().toLowerCase();
+    const groups = new Map();
+    matrixRows.forEach(({ slot, slotIndex, isNight }) => {
+      const assign = assignmentMap.get(`${selectedDateKey}|${slot.id}|${slotIndex}`);
+      const isNoteSlot = slot.slot_kind === 'note';
+      const displayText = isNoteSlot
+        ? assign?.note || ''
+        : assign?.employee_name
+        ? formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat, assign.job_title_name)
+        : '';
+
+      if (onlyMatchedRows && q) {
+        if (!assign) return;
+        const hay = isNoteSlot
+          ? String(assign.note || '').toLowerCase()
+          : `${assign.employee_name || ''} ${displayText} ${assign.employee_code || ''}`.toLowerCase();
+        if (!hay.includes(q)) return;
+      }
+
+      const rootName = getRootDeptName(slot);
+      if (!groups.has(rootName)) groups.set(rootName, []);
+      groups.get(rootName).push({
+        key: `${slot.id}-${slotIndex}`,
+        slot,
+        slotIndex,
+        isNight,
+        isNoteSlot,
+        assign,
+        displayText,
+        isMatch:
+          Boolean(q) &&
+          Boolean(assign) &&
+          (isNoteSlot
+            ? String(assign.note || '').toLowerCase()
+            : `${assign.employee_name || ''} ${displayText} ${assign.employee_code || ''}`.toLowerCase()
+          ).includes(q),
+      });
+    });
+    return Array.from(groups.entries()).map(([rootName, items]) => ({ rootName, items }));
+  }, [matrixRows, assignmentMap, selectedDateKey, searchEmp, onlyMatchedRows, nameFormat]);
 
   function applyRange(bounds) {
     setFromDate(bounds.from);
@@ -446,9 +503,148 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
               />
               Chỉ dòng khớp
             </label>
+            <div className="view-toggle" role="tablist" aria-label="Chế độ hiển thị lịch">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'agenda'}
+                className={`view-toggle-btn ${viewMode === 'agenda' ? 'active' : ''}`}
+                onClick={() => setViewMode('agenda')}
+              >
+                <LayoutList size={14} />
+                <span>Theo ngày</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'matrix'}
+                className={`view-toggle-btn ${viewMode === 'matrix' ? 'active' : ''}`}
+                onClick={() => setViewMode('matrix')}
+              >
+                <Table2 size={14} />
+                <span>Bảng ma trận</span>
+              </button>
+            </div>
           </div>
         </div>
 
+        {viewMode === 'agenda' ? (
+          <div className="agenda-container">
+            <div className="agenda-date-strip" role="tablist" aria-label="Chọn ngày xem lịch">
+              {dateList.map((d) => {
+                const active = d.key === selectedDateKey;
+                const shortWd = d.weekday === 'Chủ nhật' ? 'CN' : d.weekday.replace('Thứ ', 'T');
+                return (
+                  <button
+                    key={`strip-${d.key}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`agenda-date-pill ${active ? 'active' : ''} ${d.isToday ? 'today' : ''} ${d.isWeekend ? 'weekend' : ''}`}
+                    onClick={() => setSelectedDateKey(d.key)}
+                  >
+                    <span className="agenda-date-wd">{shortWd}</span>
+                    <span className="agenda-date-num">{d.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {loading ? (
+              <div className="empty-state">Đang tải lịch làm việc...</div>
+            ) : agendaGroups.length === 0 ? (
+              <div className="empty-state">Không có lịch làm việc phù hợp bộ lọc trong ngày này.</div>
+            ) : (
+              <div className="agenda-groups">
+                {agendaGroups.map((group) => (
+                  <section key={group.rootName} className="agenda-group">
+                    <div className="agenda-group-header">
+                      <span className="agenda-group-title">{group.rootName}</span>
+                      <span className="agenda-group-count">{group.items.length} vị trí</span>
+                    </div>
+                    <div className="agenda-cards">
+                      {group.items.map(({ key, slot, slotIndex, isNight, isNoteSlot, assign, displayText, isMatch }) => {
+                        const meta = SHIFT_TYPE_META[slot.shift_type] || SHIFT_TYPE_META.normal;
+                        return (
+                          <article
+                            key={key}
+                            className={`agenda-card ${isNight ? 'night' : ''} ${isMatch ? 'match' : ''}`}
+                          >
+                            <div className="agenda-card-top">
+                              <div className="agenda-card-meta">
+                                <span className="agenda-card-dept">{getDeptDisplayName(slot)}</span>
+                                <span className="agenda-card-duty">
+                                  {slot.duty_name}
+                                  {slot.headcount > 1 ? ` #${slotIndex}` : ''}
+                                </span>
+                              </div>
+                              <div className="agenda-card-time-wrap">
+                                <span className="agenda-time-pill">
+                                  {slot.start_time}–{slot.end_time}
+                                  {slot.start_time === slot.end_time ? ' (24h)' : ''}
+                                </span>
+                                {!isNoteSlot && (
+                                  <span
+                                    className="agenda-type-pill"
+                                    style={{ background: meta.bg, color: meta.color }}
+                                  >
+                                    {meta.label}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="agenda-card-body">
+                              {isNoteSlot ? (
+                                <div className={`agenda-note ${displayText ? '' : 'empty'}`}>
+                                  {displayText || 'Chưa có nội dung lịch họp'}
+                                </div>
+                              ) : displayText ? (
+                                <div className="agenda-person">
+                                  <span
+                                    className="badge-title"
+                                    style={{ background: assign?.job_title_color || slot.job_title_color || '#0F4C5C' }}
+                                  >
+                                    {assign?.job_title_code || slot.job_title_code}
+                                  </span>
+                                  <div className="agenda-person-info">
+                                    <span className="agenda-person-name">{displayText}</span>
+                                    {assign?.employee_name && displayText !== assign.employee_name && (
+                                      <span className="agenda-person-full">{assign.employee_name}</span>
+                                    )}
+                                  </div>
+                                  {assign?.employee_phone && (
+                                    <a
+                                      href={`tel:${assign.employee_phone}`}
+                                      className="agenda-call-btn"
+                                      aria-label={`Gọi ${assign.employee_name || displayText}`}
+                                    >
+                                      <Phone size={15} />
+                                    </a>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="agenda-empty">
+                                  <span
+                                    className="badge-title"
+                                    style={{ background: slot.job_title_color || '#0F4C5C', opacity: 0.7 }}
+                                  >
+                                    {slot.job_title_code}
+                                  </span>
+                                  <span>Chưa phân công</span>
+                                </div>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
         <div className="matrix-wrap" style={{ maxHeight: 'calc(100vh - 265px)' }}>
           {loading ? (
             <div className="empty-state">Đang tải lịch làm việc...</div>
@@ -647,6 +843,7 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
             </table>
           )}
         </div>
+        )}
       </div>
 
       {hoverCard && (
