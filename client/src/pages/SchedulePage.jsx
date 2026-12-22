@@ -1180,6 +1180,11 @@ export default function SchedulePage({
                           }}
                         >
                           {slot.start_time}–{slot.end_time}
+                          {slot.start_time === slot.end_time && (
+                            <div style={{ fontWeight: 700, fontSize: 11.5, color: 'var(--text)' }}>
+                              (24h)
+                            </div>
+                          )}
                         </td>
                       )}
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { Download, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import Modal from '../components/Modal.jsx';
 import Pagination from '../components/Pagination.jsx';
 import SearchableSelect from '../components/SearchableSelect.jsx';
@@ -163,6 +163,44 @@ export default function EmployeesPage({ employees, departments, jobTitles, setti
     }
   }
 
+  async function handleExportExcel() {
+    if (!filtered.length) {
+      notify('Không có dữ liệu nhân viên để xuất.', 'error');
+      return;
+    }
+    const XLSX = await import('xlsx');
+    const rows = filtered.map((emp, idx) => ({
+      STT: idx + 1,
+      'Mã NV': emp.code,
+      'Họ và tên': emp.full_name,
+      'Tên trên lịch': formatScheduleName(emp, nameFormat),
+      'Mã chức danh': emp.job_title_code || '',
+      'Chức danh': emp.job_title_name || '',
+      'Khoa/Phòng': emp.department_name || '',
+      'Số điện thoại': emp.phone || '',
+      Email: emp.email || '',
+      'Trạng thái': emp.is_active ? 'Đang làm việc' : 'Tạm nghỉ',
+    }));
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 12 },
+      { wch: 24 },
+      { wch: 16 },
+      { wch: 13 },
+      { wch: 18 },
+      { wch: 24 },
+      { wch: 14 },
+      { wch: 26 },
+      { wch: 14 },
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, 'Nhan_Vien');
+    const today = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `danh-sach-nhan-vien-${today}.xlsx`);
+    notify(`Đã xuất ${rows.length} nhân viên ra file Excel.`);
+  }
+
   return (
     <div>
       <div className="page-header">
@@ -173,6 +211,10 @@ export default function EmployeesPage({ employees, departments, jobTitles, setti
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="btn" onClick={handleExportExcel}>
+            <Download size={15} />
+            Xuất Excel
+          </button>
           <button type="button" className="btn" onClick={() => setImportOpen(true)}>
             <Upload size={15} />
             Import Excel

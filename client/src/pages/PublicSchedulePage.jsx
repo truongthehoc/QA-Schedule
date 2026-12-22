@@ -290,7 +290,9 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
         'Khoa / Phòng': getDeptDisplayName(slot),
         'Chức danh': slot.slot_kind === 'note' ? 'Họp' : slot.job_title_code,
         'Nhiệm vụ / Vị trí': slot.headcount > 1 ? `${slot.duty_name} #${slotIndex}` : slot.duty_name,
-        'Thời gian': `${slot.start_time}–${slot.end_time}`,
+        'Thời gian': slot.start_time === slot.end_time
+          ? `${slot.start_time}–${slot.end_time} (24h)`
+          : `${slot.start_time}–${slot.end_time}`,
       };
       dateList.forEach((d) => {
         const assign = assignmentMap.get(`${d.key}|${slot.id}|${slotIndex}`);
@@ -599,6 +601,11 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
                         }}
                       >
                         {slot.start_time}–{slot.end_time}
+                        {slot.start_time === slot.end_time && (
+                          <div style={{ fontWeight: 700, fontSize: 11.5, color: 'var(--text)' }}>
+                            (24h)
+                          </div>
+                        )}
                       </td>
                     )}
 

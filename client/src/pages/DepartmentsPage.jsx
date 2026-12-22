@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, FolderPlus, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, FolderPlus, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import Modal from '../components/Modal.jsx';
 import Pagination from '../components/Pagination.jsx';
 import DepartmentImportDrawer from '../components/DepartmentImportDrawer.jsx';
@@ -172,6 +172,49 @@ export default function DepartmentsPage({ departments, onRefresh, notify, askCon
     }
   }
 
+  async function handleExportExcel() {
+    const exportList = search.trim() ? visibleRows : flatTree;
+    if (!exportList.length) {
+      notify('Không có dữ liệu khoa/phòng để xuất.', 'error');
+      return;
+    }
+    const XLSX = await import('xlsx');
+    const byId = new Map(departments.map((d) => [d.id, d]));
+    const rows = exportList.map((d, idx) => {
+      const parent = d.parent_id ? byId.get(d.parent_id) : null;
+      return {
+        STT: idx + 1,
+        'Mã khoa/phòng': d.code,
+        'Tên khoa/phòng': d.name,
+        'Cấp': (d.depth ?? 0) + 1,
+        'Mã cấp trên': parent?.code || '',
+        'Tên cấp trên': parent?.name || d.parent_name || '',
+        'Thứ tự': d.sort_order ?? 0,
+        'Mô tả': d.description || '',
+        'Số nhân viên': d.employee_count ?? 0,
+        'Trạng thái': d.is_active ? 'Hoạt động' : 'Ngưng dùng',
+      };
+    });
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 16 },
+      { wch: 28 },
+      { wch: 6 },
+      { wch: 16 },
+      { wch: 24 },
+      { wch: 8 },
+      { wch: 30 },
+      { wch: 12 },
+      { wch: 12 },
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, 'Khoa_Phong');
+    const today = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `danh-sach-khoa-phong-${today}.xlsx`);
+    notify(`Đã xuất ${rows.length} khoa/phòng ra file Excel.`);
+  }
+
   return (
     <div>
       <div className="page-header">
@@ -182,6 +225,14 @@ export default function DepartmentsPage({ departments, onRefresh, notify, askCon
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn"
+            onClick={handleExportExcel}
+          >
+            <Download size={15} />
+            Xuất Excel
+          </button>
           <button
             type="button"
             className="btn"
