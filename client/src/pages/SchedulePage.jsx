@@ -1055,7 +1055,7 @@ export default function SchedulePage({
                         onMouseDown={(e) => startResize('duty', 96, e)}
                       />
                     </th>
-                    <th rowSpan={2} className="matrix-sticky" style={{ left: stickyLeft.time, borderRight: '2px solid #9ec2cb' }}>
+                    <th rowSpan={2} className="matrix-sticky" style={{ left: stickyLeft.time, borderRight: '2px solid var(--table-head-border)' }}>
                       Thời gian
                       <span
                         className={`col-resizer ${resizingKey === 'time' ? 'resizing' : ''}`}
@@ -1147,7 +1147,7 @@ export default function SchedulePage({
                             textAlign: 'center',
                             verticalAlign: 'middle',
                             fontVariantNumeric: 'tabular-nums',
-                            borderRight: '2px solid #9ec2cb',
+                            borderRight: '2px solid var(--table-head-border)',
                           }}
                         >
                           {slot.start_time}–{slot.end_time}

@@ -124,7 +124,7 @@ export default function RolesPage({ departments = [], notify }) {
                       <td
                         colSpan={2 + roles.length}
                         style={{
-                          background: '#eef5f7',
+                          background: 'var(--primary-soft)',
                           fontWeight: 700,
                           fontSize: 12.5,
                           color: 'var(--primary-hover)',

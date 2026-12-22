@@ -1,6 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Database, Info, Loader2, Save, SlidersHorizontal, XCircle } from 'lucide-react';
+import {
+  CalendarRange,
+  CheckCircle2,
+  Database,
+  Info,
+  Loader2,
+  Palette,
+  RotateCcw,
+  Save,
+  SlidersHorizontal,
+  Sparkles,
+  XCircle,
+} from 'lucide-react';
 import { api } from '../api.js';
+import {
+  DEFAULT_PRIMARY_COLOR,
+  DEFAULT_SECONDARY_COLOR,
+  applyThemeColors,
+  isValidHexColor,
+  suggestSecondaryColors,
+} from '../utils/branding.js';
+
+const THEME_PRESETS = [
+  { name: 'Xanh cổ vịt (Mặc định)', primary: '#0c4453', secondary: '#dfeef1' },
+  { name: 'Xanh dương y tế', primary: '#1d4ed8', secondary: '#e0ebff' },
+  { name: 'Xanh ngọc lục bảo', primary: '#047857', secondary: '#dcfce7' },
+  { name: 'Tím chàm hiện đại', primary: '#4338ca', secondary: '#e6e8fc' },
+  { name: 'Đỏ đô bệnh viện', primary: '#9f1239', secondary: '#fde8ee' },
+];
 
 const NAME_FORMAT_OPTIONS = [
   {
@@ -31,6 +58,9 @@ export default function SettingsPage({ settings, onSaved, notify }) {
   const [appName, setAppName] = useState(settings?.app_name || 'Hệ thống Xếp lịch');
   const [developerName, setDeveloperName] = useState(settings?.developer_name || '');
   const [format, setFormat] = useState(settings?.schedule_name_format || 'title_last_name');
+  const [primaryColor, setPrimaryColor] = useState(settings?.theme_primary_color || DEFAULT_PRIMARY_COLOR);
+  const [secondaryColor, setSecondaryColor] = useState(settings?.theme_secondary_color || DEFAULT_SECONDARY_COLOR);
+  const [bgColor, setBgColor] = useState(settings?.theme_bg_color || '');
   const [saving, setSaving] = useState(false);
 
   // Database connection state
@@ -52,7 +82,14 @@ export default function SettingsPage({ settings, onSaved, notify }) {
     setAppName(settings?.app_name || 'Hệ thống Xếp lịch');
     setDeveloperName(settings?.developer_name || '');
     setFormat(settings?.schedule_name_format || 'title_last_name');
+    setPrimaryColor(settings?.theme_primary_color || DEFAULT_PRIMARY_COLOR);
+    setSecondaryColor(settings?.theme_secondary_color || DEFAULT_SECONDARY_COLOR);
+    setBgColor(settings?.theme_bg_color || '');
   }, [settings]);
+
+  const secondarySuggestions = suggestSecondaryColors(primaryColor);
+  const previewPrimary = isValidHexColor(primaryColor) ? primaryColor : DEFAULT_PRIMARY_COLOR;
+  const previewSecondary = isValidHexColor(secondaryColor) ? secondaryColor : DEFAULT_SECONDARY_COLOR;
 
   const fetchDbStatus = useCallback(async () => {
     try {
@@ -79,13 +116,20 @@ export default function SettingsPage({ settings, onSaved, notify }) {
   async function handleSave() {
     setSaving(true);
     try {
+      const nextPrimary = isValidHexColor(primaryColor) ? primaryColor.toLowerCase() : DEFAULT_PRIMARY_COLOR;
+      const nextSecondary = isValidHexColor(secondaryColor) ? secondaryColor.toLowerCase() : DEFAULT_SECONDARY_COLOR;
+      const nextBg = isValidHexColor(bgColor) ? bgColor.toLowerCase() : '';
       const updated = await api.updateSettings({
         app_name: appName.trim() || 'Hệ thống Xếp lịch',
         developer_name: developerName.trim(),
         schedule_name_format: format,
+        theme_primary_color: nextPrimary,
+        theme_secondary_color: nextSecondary,
+        theme_bg_color: nextBg,
       });
+      applyThemeColors(nextPrimary, nextSecondary, nextBg);
       onSaved(updated);
-      notify('Đã lưu cấu hình hệ thống.');
+      notify('Đã lưu cấu hình & áp dụng màu chủ đạo hệ thống.');
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -224,45 +268,367 @@ export default function SettingsPage({ settings, onSaved, notify }) {
       )}
 
       {tab === 'params' && (
-        <div className="panel">
-          <div className="panel-header">
-            <h2 className="panel-title">Tên hiển thị gọn trên lịch</h2>
-          </div>
-          <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
-              Tham số này áp dụng tự động cho cột <strong>Tên trên lịch</strong> ở danh sách Nhân viên và trên lưới xếp lịch trực.
-            </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="panel">
+            <div className="panel-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Palette size={17} color="var(--primary)" />
+                <h2 className="panel-title">Màu chủ đạo hệ thống</h2>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setPrimaryColor(DEFAULT_PRIMARY_COLOR);
+                  setSecondaryColor(DEFAULT_SECONDARY_COLOR);
+                  setBgColor('');
+                }}
+              >
+                <RotateCcw size={13} />
+                Mặc định
+              </button>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+                Chọn <strong>Màu chính</strong> (chữ nhấn, icon, nút chính) và <strong>Màu phụ</strong> (nền mục đang chọn, nhãn nhẹ). Sau khi bấm <strong>Lưu cấu hình</strong>, màu sẽ được áp dụng đồng bộ trên toàn hệ thống.
+              </p>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
-              {NAME_FORMAT_OPTIONS.map((opt) => {
-                const active = format === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setFormat(opt.value)}
+              {/* Presets */}
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 8 }}>
+                  Bảng màu gợi ý sẵn
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {THEME_PRESETS.map((preset) => {
+                    const isSelected =
+                      previewPrimary.toLowerCase() === preset.primary.toLowerCase() &&
+                      previewSecondary.toLowerCase() === preset.secondary.toLowerCase();
+                    return (
+                      <button
+                        key={preset.name}
+                        type="button"
+                        onClick={() => {
+                          setPrimaryColor(preset.primary);
+                          setSecondaryColor(preset.secondary);
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '7px 11px',
+                          borderRadius: 8,
+                          border: isSelected ? `2px solid ${preset.primary}` : '1px solid var(--border)',
+                          background: isSelected ? preset.secondary : '#fff',
+                          cursor: 'pointer',
+                          fontSize: 12.5,
+                          fontWeight: 600,
+                          color: 'var(--text)',
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', borderRadius: 99, overflow: 'hidden', border: '1px solid rgba(0,0,0,0.12)' }}>
+                          <span style={{ width: 14, height: 14, background: preset.primary }} />
+                          <span style={{ width: 14, height: 14, background: preset.secondary }} />
+                        </span>
+                        {preset.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Pickers */}
+              <div className="form-grid-2">
+                <div className="field">
+                  <label>Màu chính (Primary — chữ, icon, nút chính)</label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input
+                      type="color"
+                      aria-label="Chọn màu chính"
+                      value={previewPrimary}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setPrimaryColor(next);
+                      }}
+                      style={{
+                        width: 44,
+                        height: 36,
+                        padding: 2,
+                        border: '1px solid var(--border)',
+                        borderRadius: 6,
+                        background: '#fff',
+                        cursor: 'pointer',
+                      }}
+                    />
+                    <input
+                      className="input"
+                      value={primaryColor}
+                      onChange={(e) => setPrimaryColor(e.target.value)}
+                      placeholder="#0c4453"
+                      style={{ fontFamily: 'monospace' }}
+                    />
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label>Màu phụ (Secondary — nền nhẹ, menu đang chọn)</label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input
+                      type="color"
+                      aria-label="Chọn màu phụ"
+                      value={previewSecondary}
+                      onChange={(e) => setSecondaryColor(e.target.value)}
+                      style={{
+                        width: 44,
+                        height: 36,
+                        padding: 2,
+                        border: '1px solid var(--border)',
+                        borderRadius: 6,
+                        background: '#fff',
+                        cursor: 'pointer',
+                      }}
+                    />
+                    <input
+                      className="input"
+                      value={secondaryColor}
+                      onChange={(e) => setSecondaryColor(e.target.value)}
+                      placeholder="#dfeef1"
+                      style={{ fontFamily: 'monospace' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Optional custom page background */}
+              <div className="field">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <label style={{ margin: 0 }}>
+                    Màu nền trang riêng <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(tùy chọn — để trống để tự pha theo màu chính)</span>
+                  </label>
+                  {bgColor && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setBgColor('')}
+                    >
+                      Tự động theo màu chính
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <input
+                    type="color"
+                    aria-label="Chọn màu nền trang"
+                    value={isValidHexColor(bgColor) ? bgColor : '#f4f6f8'}
+                    onChange={(e) => setBgColor(e.target.value)}
                     style={{
-                      textAlign: 'left',
-                      padding: '14px 16px',
-                      borderRadius: 'var(--radius)',
-                      border: active ? '2px solid var(--primary)' : '1px solid var(--border)',
-                      background: active ? 'var(--primary-soft)' : 'var(--surface)',
+                      width: 44,
+                      height: 36,
+                      padding: 2,
+                      border: '1px solid var(--border)',
+                      borderRadius: 6,
+                      background: '#fff',
                       cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 6,
                     }}
+                  />
+                  <input
+                    className="input"
+                    value={bgColor}
+                    onChange={(e) => setBgColor(e.target.value)}
+                    placeholder="Tự động theo màu chính"
+                    style={{ fontFamily: 'monospace', maxWidth: 220 }}
+                  />
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {[
+                      { label: 'Trắng sáng', hex: '#ffffff' },
+                      { label: 'Xám rất nhạt', hex: '#f4f5f7' },
+                      { label: 'Kem ấm', hex: '#f8f5f0' },
+                      { label: 'Hồng phấn', hex: '#f7f0f2' },
+                    ].map((sw) => (
+                      <button
+                        key={sw.hex}
+                        type="button"
+                        onClick={() => setBgColor(sw.hex)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '6px 10px',
+                          borderRadius: 6,
+                          border: bgColor.toLowerCase() === sw.hex ? `2px solid ${previewPrimary}` : '1px solid var(--border)',
+                          background: '#fff',
+                          fontSize: 12,
+                          cursor: 'pointer',
+                          color: 'var(--text)',
+                        }}
+                      >
+                        <span style={{ width: 13, height: 13, borderRadius: 3, background: sw.hex, border: '1px solid rgba(0,0,0,0.18)' }} />
+                        {sw.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Auto suggestions from primary */}
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Sparkles size={13} color={previewPrimary} />
+                    Gợi ý màu phụ tự động từ màu chính <code>{previewPrimary}</code>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setSecondaryColor(secondarySuggestions[1].hex)}
                   >
-                    <div style={{ fontWeight: 700, fontSize: 14, color: active ? 'var(--primary)' : 'var(--text)' }}>
-                      {opt.title}
-                    </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{opt.desc}</div>
-                    <div style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
-                      Minh họa: <span className="code-pill">{opt.preview}</span>
-                    </div>
+                    Áp dụng gợi ý chuẩn
                   </button>
-                );
-              })}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
+                  {secondarySuggestions.map((sg) => {
+                    const active = previewSecondary.toLowerCase() === sg.hex.toLowerCase();
+                    return (
+                      <button
+                        key={sg.label}
+                        type="button"
+                        onClick={() => setSecondaryColor(sg.hex)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 9,
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          border: active ? `2px solid ${previewPrimary}` : '1px solid var(--border)',
+                          background: sg.hex,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 18,
+                            height: 18,
+                            borderRadius: 5,
+                            background: previewPrimary,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 12, fontWeight: 700, color: previewPrimary }}>{sg.label}</div>
+                          <div style={{ fontSize: 11, fontFamily: 'monospace', color: previewPrimary, opacity: 0.85 }}>
+                            {sg.hex}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Live Preview */}
+              <div
+                style={{
+                  border: '1px solid var(--border)',
+                  borderRadius: 10,
+                  padding: '12px 14px',
+                  background: '#f8fafc',
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 14,
+                }}
+              >
+                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>Xem trước:</span>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '8px 16px',
+                    borderRadius: 10,
+                    background: previewSecondary,
+                    color: previewPrimary,
+                    fontWeight: 700,
+                    fontSize: 14,
+                  }}
+                >
+                  <CalendarRange size={16} />
+                  Lịch làm việc
+                </div>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '7px 14px',
+                    borderRadius: 8,
+                    background: previewPrimary,
+                    color: '#ffffff',
+                    fontWeight: 600,
+                    fontSize: 13,
+                  }}
+                >
+                  <Save size={14} />
+                  Nút chính
+                </span>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    padding: '4px 10px',
+                    borderRadius: 99,
+                    background: previewSecondary,
+                    color: previewPrimary,
+                    fontWeight: 600,
+                    fontSize: 12,
+                  }}
+                >
+                  Nhãn nổi bật
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="panel">
+            <div className="panel-header">
+              <h2 className="panel-title">Tên hiển thị gọn trên lịch</h2>
+            </div>
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+                Tham số này áp dụng tự động cho cột <strong>Tên trên lịch</strong> ở danh sách Nhân viên và trên lưới xếp lịch trực.
+              </p>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+                {NAME_FORMAT_OPTIONS.map((opt) => {
+                  const active = format === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setFormat(opt.value)}
+                      style={{
+                        textAlign: 'left',
+                        padding: '14px 16px',
+                        borderRadius: 'var(--radius)',
+                        border: active ? '2px solid var(--primary)' : '1px solid var(--border)',
+                        background: active ? 'var(--primary-soft)' : 'var(--surface)',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, fontSize: 14, color: active ? 'var(--primary)' : 'var(--text)' }}>
+                        {opt.title}
+                      </div>
+                      <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{opt.desc}</div>
+                      <div style={{ marginTop: 4, fontSize: 12, color: 'var(--text-muted)' }}>
+                        Minh họa: <span className="code-pill">{opt.preview}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>

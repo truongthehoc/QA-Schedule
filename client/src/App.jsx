@@ -21,7 +21,7 @@ import {
   Users,
 } from 'lucide-react';
 import { api, getToken, isDemoMode } from './api.js';
-import { applyDocumentTitle, applyFavicon } from './utils/branding.js';
+import { applyDocumentTitle, applyFavicon, applyThemeColors } from './utils/branding.js';
 import ProfileDrawer from './components/ProfileDrawer.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import LoginPage from './pages/LoginPage.jsx';
@@ -241,7 +241,15 @@ export default function App() {
   useEffect(() => {
     if (settings.company_logo) applyFavicon(settings.company_logo);
     applyDocumentTitle(settings.company_name, settings.app_name);
-  }, [settings.company_logo, settings.company_name, settings.app_name]);
+    applyThemeColors(settings.theme_primary_color, settings.theme_secondary_color, settings.theme_bg_color);
+  }, [
+    settings.company_logo,
+    settings.company_name,
+    settings.app_name,
+    settings.theme_primary_color,
+    settings.theme_secondary_color,
+    settings.theme_bg_color,
+  ]);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
   const activeNav = NAV_ITEMS.find((item) => item.id === page);

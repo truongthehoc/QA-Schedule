@@ -1,3 +1,76 @@
+export const DEFAULT_PRIMARY_COLOR = '#0c4453';
+export const DEFAULT_SECONDARY_COLOR = '#dfeef1';
+
+export function isValidHexColor(hex) {
+  return /^#[0-9a-fA-F]{6}$/.test(String(hex || '').trim());
+}
+
+function hexToRgb(hex) {
+  const clean = String(hex || '').trim().replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+  };
+}
+
+function rgbToHex(r, g, b) {
+  const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+export function mixHex(baseHex, targetHex, ratio) {
+  const a = hexToRgb(baseHex);
+  const b = hexToRgb(targetHex);
+  if (!a || !b) return baseHex;
+  const t = Math.max(0, Math.min(1, ratio));
+  return rgbToHex(
+    a.r + (b.r - a.r) * t,
+    a.g + (b.g - a.g) * t,
+    a.b + (b.b - a.b) * t
+  );
+}
+
+export function suggestSecondaryColors(primaryHex) {
+  const base = isValidHexColor(primaryHex) ? primaryHex : DEFAULT_PRIMARY_COLOR;
+  return [
+    { label: 'Rất nhạt', hex: mixHex(base, '#ffffff', 0.90) },
+    { label: 'Nhạt chuẩn', hex: mixHex(base, '#ffffff', 0.85) },
+    { label: 'Dịu mắt', hex: mixHex(base, '#eef2f6', 0.82) },
+    { label: 'Nổi nhẹ', hex: mixHex(base, '#ffffff', 0.78) },
+  ];
+}
+
+export function applyThemeColors(primaryHex, secondaryHex, bgHex = '') {
+  const primary = isValidHexColor(primaryHex) ? primaryHex.toLowerCase() : DEFAULT_PRIMARY_COLOR;
+  const secondary = isValidHexColor(secondaryHex)
+    ? secondaryHex.toLowerCase()
+    : mixHex(primary, '#ffffff', 0.85);
+  const hover = mixHex(primary, '#000000', 0.25);
+
+  // Subtle surface & border palette harmonized with the selected brand color
+  const bg = isValidHexColor(bgHex) ? bgHex.toLowerCase() : mixHex(primary, '#f6f7f8', 0.93);
+  const surfaceSubtle = mixHex(primary, '#fafbfc', 0.96);
+  const border = mixHex(primary, '#dfe3e7', 0.86);
+  const borderStrong = mixHex(primary, '#c5cbd2', 0.76);
+  const tableHeadBg = mixHex(secondary, '#ffffff', 0.12);
+  const tableHeadBorder = mixHex(primary, '#d2d6dc', 0.64);
+  const tabBarBg = mixHex(primary, '#f0f2f4', 0.90);
+
+  const root = document.documentElement;
+  root.style.setProperty('--primary', primary);
+  root.style.setProperty('--primary-hover', hover);
+  root.style.setProperty('--primary-soft', secondary);
+  root.style.setProperty('--bg', bg);
+  root.style.setProperty('--surface-subtle', surfaceSubtle);
+  root.style.setProperty('--border', border);
+  root.style.setProperty('--border-strong', borderStrong);
+  root.style.setProperty('--table-head-bg', tableHeadBg);
+  root.style.setProperty('--table-head-border', tableHeadBorder);
+  root.style.setProperty('--tab-bar-bg', tabBarBg);
+}
+
 export function applyFavicon(dataUrl) {
   if (!dataUrl) return;
   let link = document.querySelector("link[rel~='icon']");

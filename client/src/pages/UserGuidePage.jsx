@@ -347,7 +347,7 @@ export default function UserGuidePage({ onNavigate }) {
                       fontSize: 11,
                       fontWeight: 700,
                       color: 'var(--primary)',
-                      background: '#e6f4f7',
+                      background: 'var(--primary-soft)',
                       padding: '2px 7px',
                       borderRadius: 999,
                     }}
@@ -409,7 +409,7 @@ export default function UserGuidePage({ onNavigate }) {
                       width: 34,
                       height: 34,
                       borderRadius: 9,
-                      background: '#e6f4f7',
+                      background: 'var(--primary-soft)',
                       color: 'var(--primary)',
                       display: 'inline-flex',
                       alignItems: 'center',

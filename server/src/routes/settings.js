@@ -12,6 +12,9 @@ const DEFAULT_SETTINGS = {
   company_logo: '',
   company_address: '',
   company_tax_code: '',
+  theme_primary_color: '#0c4453',
+  theme_secondary_color: '#dfeef1',
+  theme_bg_color: '',
 };
 
 const PUBLIC_KEYS = [
@@ -21,6 +24,9 @@ const PUBLIC_KEYS = [
   'company_logo',
   'company_address',
   'company_tax_code',
+  'theme_primary_color',
+  'theme_secondary_color',
+  'theme_bg_color',
 ];
 
 let ensured = false;
@@ -74,6 +80,9 @@ router.get('/public', async (req, res) => {
       company_logo: '',
       company_address: '',
       company_tax_code: '',
+      theme_primary_color: DEFAULT_SETTINGS.theme_primary_color,
+      theme_secondary_color: DEFAULT_SETTINGS.theme_secondary_color,
+      theme_bg_color: '',
     });
   }
 });

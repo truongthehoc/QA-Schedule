@@ -481,7 +481,7 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
                   <th
                     rowSpan={2}
                     className="matrix-sticky"
-                    style={{ left: stickyLeft.time, borderRight: '2px solid #9ec2cb' }}
+                    style={{ left: stickyLeft.time, borderRight: '2px solid var(--table-head-border)' }}
                   >
                     Thời gian
                   </th>
@@ -566,7 +566,7 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
                           textAlign: 'center',
                           verticalAlign: 'middle',
                           fontVariantNumeric: 'tabular-nums',
-                          borderRight: '2px solid #9ec2cb',
+                          borderRight: '2px solid var(--table-head-border)',
                         }}
                       >
                         {slot.start_time}–{slot.end_time}
