@@ -1736,8 +1736,8 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
   padding: 44px 52px;
   color: #ffffff;
   background:
-    radial-gradient(circle at 18% 20%, rgba(56, 189, 248, 0.16), transparent 44%),
-    radial-gradient(circle at 82% 85%, rgba(16, 185, 129, 0.14), transparent 48%),
+    radial-gradient(circle at 18% 20%, color-mix(in srgb, var(--primary-soft) 22%, transparent), transparent 46%),
+    radial-gradient(circle at 82% 85%, color-mix(in srgb, var(--primary-soft) 18%, transparent), transparent 48%),
     linear-gradient(155deg, var(--primary-hover) 0%, var(--primary) 55%, var(--primary) 100%);
   overflow: hidden;
 }
@@ -1831,7 +1831,7 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
   background: rgba(255, 255, 255, 0.12);
   display: grid;
   place-items: center;
-  color: #a7f3d0;
+  color: var(--primary-soft);
   flex-shrink: 0;
 }
 
@@ -1918,7 +1918,7 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
   height: 300px;
   top: -60px;
   right: -60px;
-  background: rgba(56, 189, 248, 0.36);
+  background: color-mix(in srgb, var(--primary-soft) 34%, transparent);
   animation: loginOrbDrift 8s ease-in-out infinite;
 }
 
@@ -1927,7 +1927,7 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
   height: 260px;
   bottom: -40px;
   left: -40px;
-  background: rgba(16, 185, 129, 0.32);
+  background: color-mix(in srgb, var(--primary-soft) 26%, transparent);
   animation: loginOrbDriftAlt 9s ease-in-out infinite;
 }
 
@@ -1937,9 +1937,9 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
   align-items: center;
   justify-content: center;
   padding: 40px 32px;
-  background-color: #eaf2f4;
+  background-color: var(--primary-soft);
   background-image:
-    radial-gradient(rgba(15, 76, 92, 0.22) 1.15px, transparent 1.15px);
+    radial-gradient(color-mix(in srgb, var(--primary) 16%, transparent) 1.15px, transparent 1.15px);
   background-size: 24px 24px;
   overflow: hidden;
 }
@@ -1949,7 +1949,7 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
   height: 340px;
   top: -90px;
   right: -70px;
-  background: rgba(14, 116, 144, 0.28);
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
   animation: loginOrbDriftAlt 9s ease-in-out infinite;
 }
 
@@ -1958,7 +1958,7 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
   height: 300px;
   bottom: -80px;
   left: -60px;
-  background: rgba(16, 185, 129, 0.28);
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
   animation: loginOrbDrift 8s ease-in-out infinite;
 }
 
@@ -1986,9 +1986,9 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
 /* Schedule motif card on left brand panel */
 .login-brand-schedule-deco {
   position: absolute;
-  right: -24px;
-  bottom: 74px;
-  width: 268px;
+  right: 44px;
+  bottom: 88px;
+  width: 332px;
   padding: 14px 16px;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.08);
@@ -2029,7 +2029,7 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
 .lbsd-days,
 .lbsd-row {
   display: grid;
-  grid-template-columns: 34px repeat(5, 1fr);
+  grid-template-columns: 34px repeat(7, 1fr);
   gap: 5px;
   align-items: center;
 }
@@ -2072,64 +2072,19 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
   border-color: rgba(253, 164, 175, 0.44);
 }
 
-/* Floating schedule chips on right form panel */
-.login-float-chip {
+/* Subtle large watermark logo in top-left corner of form panel */
+.login-bg-watermark {
   position: absolute;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 9px 13px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.82);
-  border: 1px solid var(--border);
-  box-shadow: 0 8px 24px rgba(15, 29, 38, 0.07);
-  backdrop-filter: blur(8px);
+  top: 28px;
+  left: 32px;
+  width: min(360px, 46%);
+  max-height: 44%;
+  object-fit: contain;
+  transform: rotate(-8deg);
+  opacity: 0.1;
   pointer-events: none;
   user-select: none;
   z-index: 0;
-  animation: loginOrbDrift 8s ease-in-out infinite;
-}
-
-.login-float-chip-1 {
-  top: 7%;
-  left: 6%;
-}
-
-.login-float-chip-2 {
-  bottom: 14%;
-  left: 6%;
-  animation-delay: -3s;
-}
-
-.login-float-chip-3 {
-  bottom: 16%;
-  right: 6%;
-  animation-delay: -5s;
-}
-
-.lfc-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--primary-soft);
-  color: var(--primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.lfc-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text);
-  line-height: 1.25;
-}
-
-.lfc-sub {
-  font-size: 10.5px;
-  color: var(--text-muted);
-  line-height: 1.25;
 }
 
 .login-cal-pattern {
@@ -2146,7 +2101,6 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
 }
 
 @media (max-width: 1280px) {
-  .login-float-chip,
   .login-cal-pattern {
     display: none;
   }
@@ -2205,12 +2159,60 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
 }
 
 .login-submit-btn {
+  position: relative;
+  overflow: hidden;
   transition: transform 0.15s ease, box-shadow 0.18s ease, background 0.15s ease;
+}
+
+.login-submit-btn::after {
+  content: '';
+  position: absolute;
+  top: -40%;
+  left: -65%;
+  width: 45%;
+  height: 180%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.34) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: skewX(-24deg);
+  pointer-events: none;
+  animation: loginBtnFlare 4s ease-in-out infinite;
+}
+
+@keyframes loginBtnFlare {
+  0%,
+  55% {
+    left: -65%;
+    opacity: 0;
+  }
+  65% {
+    opacity: 1;
+  }
+  92% {
+    left: 135%;
+    opacity: 1;
+  }
+  100% {
+    left: 135%;
+    opacity: 0;
+  }
+}
+
+.login-submit-btn:disabled::after {
+  animation: none;
+  opacity: 0;
 }
 
 .login-submit-btn:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 10px 22px rgba(15, 76, 92, 0.26);
+  box-shadow: 0 10px 22px rgba(15, 29, 38, 0.22);
+}
+
+.login-submit-btn:hover:not(:disabled)::after {
+  animation-duration: 1.4s;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2218,7 +2220,7 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
   .login-deco-plus,
   .login-deco-ring,
   .login-brand-schedule-deco,
-  .login-float-chip,
+  .login-submit-btn::after,
   .login-ecg-path,
   .login-card,
   .login-brand-hero,

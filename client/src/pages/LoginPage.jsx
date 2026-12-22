@@ -1,14 +1,11 @@
 import { useState } from 'react';
 import {
   CalendarCheck2,
-  CalendarDays,
-  Clock,
   Eye,
   EyeOff,
   FileSpreadsheet,
   Lock,
   ShieldCheck,
-  Stethoscope,
   User,
 } from 'lucide-react';
 import { api } from '../api.js';
@@ -88,6 +85,8 @@ export default function LoginPage({ onAuthenticated, branding }) {
             <span>T4</span>
             <span>T5</span>
             <span>T6</span>
+            <span>T7</span>
+            <span>CN</span>
           </div>
           <div className="lbsd-row">
             <span className="lbsd-label">HC</span>
@@ -96,9 +95,13 @@ export default function LoginPage({ onAuthenticated, branding }) {
             <span className="lbsd-pill fill-a" />
             <span className="lbsd-pill fill-b" />
             <span className="lbsd-pill fill-a" />
+            <span className="lbsd-pill fill-a" />
+            <span className="lbsd-pill" />
           </div>
           <div className="lbsd-row">
             <span className="lbsd-label">Trực</span>
+            <span className="lbsd-pill fill-c" />
+            <span className="lbsd-pill fill-c" />
             <span className="lbsd-pill fill-c" />
             <span className="lbsd-pill fill-c" />
             <span className="lbsd-pill fill-c" />
@@ -112,6 +115,8 @@ export default function LoginPage({ onAuthenticated, branding }) {
             <span className="lbsd-pill fill-b" />
             <span className="lbsd-pill" />
             <span className="lbsd-pill fill-a" />
+            <span className="lbsd-pill" />
+            <span className="lbsd-pill" />
           </div>
         </div>
         <div className="login-brand-top">
@@ -177,36 +182,14 @@ export default function LoginPage({ onAuthenticated, branding }) {
         <span className="login-deco-plus" style={{ bottom: '18%', right: '11%', fontSize: 32, animationDelay: '-4s' }}>+</span>
         <span className="login-deco-plus" style={{ bottom: '24%', left: '14%', fontSize: 24, animationDelay: '-2s' }}>+</span>
 
-        {/* Schedule-themed floating motifs on form panel */}
-        <div className="login-float-chip login-float-chip-1" aria-hidden="true">
-          <div className="lfc-icon">
-            <CalendarDays size={16} />
-          </div>
-          <div>
-            <div className="lfc-title">Lịch trực 24/7</div>
-            <div className="lfc-sub">Tự động phân ca khoa</div>
-          </div>
-        </div>
-
-        <div className="login-float-chip login-float-chip-2" aria-hidden="true">
-          <div className="lfc-icon">
-            <Clock size={16} />
-          </div>
-          <div>
-            <div className="lfc-title">Ca đêm</div>
-            <div className="lfc-sub">16:00 – 07:00</div>
-          </div>
-        </div>
-
-        <div className="login-float-chip login-float-chip-3" aria-hidden="true">
-          <div className="lfc-icon">
-            <Stethoscope size={16} />
-          </div>
-          <div>
-            <div className="lfc-title">Đúng chức danh</div>
-            <div className="lfc-sub">BS · ĐD · HS · KTV</div>
-          </div>
-        </div>
+        {logo && (
+          <img
+            src={logo}
+            alt=""
+            aria-hidden="true"
+            className="login-bg-watermark"
+          />
+        )}
 
         <svg className="login-cal-pattern" viewBox="0 0 180 150" fill="none" aria-hidden="true">
           <rect x="6" y="18" width="168" height="126" rx="14" stroke="currentColor" strokeWidth="1.8" />
