@@ -1964,7 +1964,8 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
 
 .login-deco-plus {
   position: absolute;
-  color: rgba(15, 76, 92, 0.28);
+  color: var(--primary);
+  opacity: 0.22;
   font-size: 36px;
   font-weight: 500;
   line-height: 1;
@@ -1976,9 +1977,179 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
 .login-deco-ring {
   position: absolute;
   border-radius: 50%;
-  border: 2px dashed rgba(15, 76, 92, 0.18);
+  border: 2px dashed var(--primary);
+  opacity: 0.14;
   pointer-events: none;
   animation: loginSpinSlow 28s linear infinite;
+}
+
+/* Schedule motif card on left brand panel */
+.login-brand-schedule-deco {
+  position: absolute;
+  right: -24px;
+  bottom: 74px;
+  width: 268px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  user-select: none;
+  transform: rotate(-3deg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 0;
+  animation: loginOrbDrift 9s ease-in-out infinite;
+}
+
+.lbsd-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 2px;
+}
+
+.lbsd-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.lbsd-title {
+  margin-left: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.lbsd-days,
+.lbsd-row {
+  display: grid;
+  grid-template-columns: 34px repeat(5, 1fr);
+  gap: 5px;
+  align-items: center;
+}
+
+.lbsd-days span {
+  font-size: 9.5px;
+  font-weight: 600;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.lbsd-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.lbsd-pill {
+  height: 16px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+}
+
+.lbsd-pill.fill-a {
+  background: rgba(255, 255, 255, 0.28);
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.lbsd-pill.fill-b {
+  background: rgba(254, 243, 199, 0.36);
+  border-style: solid;
+  border-color: rgba(254, 243, 199, 0.42);
+}
+
+.lbsd-pill.fill-c {
+  background: rgba(253, 164, 175, 0.36);
+  border-style: solid;
+  border-color: rgba(253, 164, 175, 0.44);
+}
+
+/* Floating schedule chips on right form panel */
+.login-float-chip {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(15, 29, 38, 0.07);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+  animation: loginOrbDrift 8s ease-in-out infinite;
+}
+
+.login-float-chip-1 {
+  top: 7%;
+  left: 6%;
+}
+
+.login-float-chip-2 {
+  bottom: 14%;
+  left: 6%;
+  animation-delay: -3s;
+}
+
+.login-float-chip-3 {
+  bottom: 16%;
+  right: 6%;
+  animation-delay: -5s;
+}
+
+.lfc-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lfc-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.lfc-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+
+.login-cal-pattern {
+  position: absolute;
+  top: 6%;
+  right: 6%;
+  width: 142px;
+  height: 118px;
+  color: var(--primary);
+  opacity: 0.14;
+  transform: rotate(7deg);
+  pointer-events: none;
+  user-select: none;
+}
+
+@media (max-width: 1280px) {
+  .login-float-chip,
+  .login-cal-pattern {
+    display: none;
+  }
 }
 
 .login-ecg-bg {
@@ -2046,6 +2217,8 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
   .login-orb,
   .login-deco-plus,
   .login-deco-ring,
+  .login-brand-schedule-deco,
+  .login-float-chip,
   .login-ecg-path,
   .login-card,
   .login-brand-hero,

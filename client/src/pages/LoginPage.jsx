@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import {
   CalendarCheck2,
+  CalendarDays,
+  Clock,
   Eye,
   EyeOff,
   FileSpreadsheet,
   Lock,
   ShieldCheck,
+  Stethoscope,
   User,
 } from 'lucide-react';
 import { api } from '../api.js';
@@ -69,6 +72,48 @@ export default function LoginPage({ onAuthenticated, branding }) {
       <aside className="login-brand-panel">
         <div className="login-orb login-orb-brand-1" />
         <div className="login-orb login-orb-brand-2" />
+
+        {/* Subtle schedule grid motif on left brand panel */}
+        <div className="login-brand-schedule-deco" aria-hidden="true">
+          <div className="lbsd-head">
+            <span className="lbsd-dot" />
+            <span className="lbsd-dot" />
+            <span className="lbsd-dot" />
+            <span className="lbsd-title">LỊCH TRỰC TUẦN</span>
+          </div>
+          <div className="lbsd-days">
+            <span />
+            <span>T2</span>
+            <span>T3</span>
+            <span>T4</span>
+            <span>T5</span>
+            <span>T6</span>
+          </div>
+          <div className="lbsd-row">
+            <span className="lbsd-label">HC</span>
+            <span className="lbsd-pill fill-a" />
+            <span className="lbsd-pill fill-a" />
+            <span className="lbsd-pill fill-a" />
+            <span className="lbsd-pill fill-b" />
+            <span className="lbsd-pill fill-a" />
+          </div>
+          <div className="lbsd-row">
+            <span className="lbsd-label">Trực</span>
+            <span className="lbsd-pill fill-c" />
+            <span className="lbsd-pill fill-c" />
+            <span className="lbsd-pill fill-c" />
+            <span className="lbsd-pill fill-c" />
+            <span className="lbsd-pill fill-c" />
+          </div>
+          <div className="lbsd-row">
+            <span className="lbsd-label">Họp</span>
+            <span className="lbsd-pill fill-b" />
+            <span className="lbsd-pill" />
+            <span className="lbsd-pill fill-b" />
+            <span className="lbsd-pill" />
+            <span className="lbsd-pill fill-a" />
+          </div>
+        </div>
         <div className="login-brand-top">
           {logo ? (
             <img
@@ -131,6 +176,55 @@ export default function LoginPage({ onAuthenticated, branding }) {
         <span className="login-deco-plus" style={{ top: '20%', right: '14%', fontSize: 28, animationDelay: '-3s' }}>+</span>
         <span className="login-deco-plus" style={{ bottom: '18%', right: '11%', fontSize: 32, animationDelay: '-4s' }}>+</span>
         <span className="login-deco-plus" style={{ bottom: '24%', left: '14%', fontSize: 24, animationDelay: '-2s' }}>+</span>
+
+        {/* Schedule-themed floating motifs on form panel */}
+        <div className="login-float-chip login-float-chip-1" aria-hidden="true">
+          <div className="lfc-icon">
+            <CalendarDays size={16} />
+          </div>
+          <div>
+            <div className="lfc-title">Lịch trực 24/7</div>
+            <div className="lfc-sub">Tự động phân ca khoa</div>
+          </div>
+        </div>
+
+        <div className="login-float-chip login-float-chip-2" aria-hidden="true">
+          <div className="lfc-icon">
+            <Clock size={16} />
+          </div>
+          <div>
+            <div className="lfc-title">Ca đêm</div>
+            <div className="lfc-sub">16:00 – 07:00</div>
+          </div>
+        </div>
+
+        <div className="login-float-chip login-float-chip-3" aria-hidden="true">
+          <div className="lfc-icon">
+            <Stethoscope size={16} />
+          </div>
+          <div>
+            <div className="lfc-title">Đúng chức danh</div>
+            <div className="lfc-sub">BS · ĐD · HS · KTV</div>
+          </div>
+        </div>
+
+        <svg className="login-cal-pattern" viewBox="0 0 180 150" fill="none" aria-hidden="true">
+          <rect x="6" y="18" width="168" height="126" rx="14" stroke="currentColor" strokeWidth="1.8" />
+          <path d="M6 48H174" stroke="currentColor" strokeWidth="1.6" />
+          <rect x="44" y="6" width="10" height="22" rx="5" fill="currentColor" />
+          <rect x="126" y="6" width="10" height="22" rx="5" fill="currentColor" />
+          <rect x="24" y="64" width="22" height="18" rx="4" fill="currentColor" opacity="0.22" />
+          <rect x="58" y="64" width="22" height="18" rx="4" fill="currentColor" opacity="0.5" />
+          <rect x="92" y="64" width="22" height="18" rx="4" fill="currentColor" opacity="0.22" />
+          <rect x="126" y="64" width="22" height="18" rx="4" fill="currentColor" opacity="0.22" />
+          <rect x="24" y="92" width="22" height="18" rx="4" fill="currentColor" opacity="0.22" />
+          <rect x="58" y="92" width="22" height="18" rx="4" fill="currentColor" opacity="0.22" />
+          <rect x="92" y="92" width="22" height="18" rx="4" fill="currentColor" opacity="0.65" />
+          <rect x="126" y="92" width="22" height="18" rx="4" fill="currentColor" opacity="0.35" />
+          <rect x="24" y="118" width="22" height="14" rx="4" fill="currentColor" opacity="0.18" />
+          <rect x="58" y="118" width="22" height="14" rx="4" fill="currentColor" opacity="0.18" />
+        </svg>
+
         <svg className="login-ecg-bg" viewBox="0 0 1000 90" preserveAspectRatio="none" aria-hidden="true">
           <path
             className="login-ecg-path"
