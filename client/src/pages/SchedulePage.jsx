@@ -18,6 +18,7 @@ import {
 import Modal from '../components/Modal.jsx';
 import Pagination from '../components/Pagination.jsx';
 import SearchableSelect from '../components/SearchableSelect.jsx';
+import { formatScheduleName, isCollaboratingDoctor } from '../utils/format.js';
 import DateInputVN from '../components/DateInputVN.jsx';
 import { api } from '../api.js';
 
@@ -44,13 +45,16 @@ function formatDateVN(iso) {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 }
 
-function formatScheduleName(fullName, jobTitleCode, format = 'title_last_name') {
-  const name = String(fullName || '').trim();
-  if (format === 'full_name') return name;
-  const parts = name.split(/\s+/).filter(Boolean);
-  const lastName = parts[parts.length - 1] || name;
-  if (format === 'last_name') return lastName;
-  return `${jobTitleCode || ''} ${lastName}`.trim();
+function isSlotTitleMatch(emp, slot) {
+  if (emp.job_title_id === slot.job_title_id) return true;
+  // Collaborating doctors ("Bác sĩ hợp tác") can also be assigned to doctor (BS) slots
+  if (
+    String(slot.job_title_code || '').trim().toUpperCase() === 'BS' &&
+    isCollaboratingDoctor(emp.job_title_name, emp.job_title_code)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function toIntervals(startTime, endTime, isOvernight) {
@@ -525,8 +529,8 @@ export default function SchedulePage({
     return employees
       .filter((e) => {
         if (!e.is_active) return false;
-        // Strict job title filter
-        if (e.job_title_id !== slot.job_title_id) return false;
+        // Job title filter (allows Bác sĩ hợp tác in BS slots)
+        if (!isSlotTitleMatch(e, slot)) return false;
         if (!includeOtherDepts && !sameDeptIds.has(e.primary_department_id)) {
           return false;
         }
@@ -578,7 +582,7 @@ export default function SchedulePage({
     const hasLocal = employees.some(
       (e) =>
         e.is_active &&
-        e.job_title_id === slot.job_title_id &&
+        isSlotTitleMatch(e, slot) &&
         [slot.department_id, slot.parent_department_id, slot.grandparent_department_id].includes(
           e.primary_department_id
         )
@@ -1196,7 +1200,7 @@ export default function SchedulePage({
                         const displayText = isNoteSlot
                           ? assign?.note || ''
                           : assign?.employee_name
-                          ? formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat)
+                          ? formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat, assign.job_title_name)
                           : '';
                         const isHighlight =
                           highlightQuery.trim() &&

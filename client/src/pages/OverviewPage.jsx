@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Phone } from 'lucide-react';
 import Pagination from '../components/Pagination.jsx';
 import { api } from '../api.js';
+import { formatScheduleName } from '../utils/format.js';
 
 function formatDateKey(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -10,15 +11,6 @@ function formatDateKey(d) {
 function formatDateVN(d) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
-}
-
-function formatScheduleName(fullName, jobTitleCode, format = 'title_last_name') {
-  const name = String(fullName || '').trim();
-  if (format === 'full_name') return name;
-  const parts = name.split(/\s+/).filter(Boolean);
-  const lastName = parts[parts.length - 1] || name;
-  if (format === 'last_name') return lastName;
-  return `${jobTitleCode || ''} ${lastName}`.trim();
 }
 
 const SHIFT_TYPE_META = {
@@ -196,7 +188,7 @@ export default function OverviewPage({ settings, onNavigate }) {
                                 {a.job_title_code}
                               </span>
                               <span style={{ fontWeight: 600 }}>
-                                {formatScheduleName(a.employee_name, a.job_title_code, nameFormat)}
+                                {formatScheduleName(a.employee_name, a.job_title_code, nameFormat, a.job_title_name)}
                               </span>
                             </div>
                           </td>
@@ -283,7 +275,7 @@ export default function OverviewPage({ settings, onNavigate }) {
                                 {a.job_title_code}
                               </span>
                               <span style={{ fontWeight: 600 }}>
-                                {formatScheduleName(a.employee_name, a.job_title_code, nameFormat)}
+                                {formatScheduleName(a.employee_name, a.job_title_code, nameFormat, a.job_title_name)}
                               </span>
                             </div>
                           </td>

@@ -5,6 +5,7 @@ import Pagination from '../components/Pagination.jsx';
 import SearchableSelect from '../components/SearchableSelect.jsx';
 import EmployeeImportDrawer from '../components/EmployeeImportDrawer.jsx';
 import { api } from '../api.js';
+import { formatScheduleName as formatScheduleDisplay } from '../utils/format.js';
 
 const emptyForm = {
   code: '',
@@ -17,12 +18,7 @@ const emptyForm = {
 };
 
 function formatScheduleName(emp, format = 'title_last_name') {
-  const fullName = String(emp.full_name || '').trim();
-  if (format === 'full_name') return fullName;
-  const parts = fullName.split(/\s+/).filter(Boolean);
-  const lastName = parts[parts.length - 1] || fullName;
-  if (format === 'last_name') return lastName;
-  return `${emp.job_title_code || ''} ${lastName}`.trim();
+  return formatScheduleDisplay(emp.full_name, emp.job_title_code, format, emp.job_title_name);
 }
 
 export default function EmployeesPage({ employees, departments, jobTitles, settings, onRefresh, notify, askConfirm }) {

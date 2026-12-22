@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import DateInputVN from '../components/DateInputVN.jsx';
 import { api } from '../api.js';
+import { formatScheduleName } from '../utils/format.js';
 
 const WEEKDAY_VN = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 
@@ -68,15 +69,6 @@ function buildDateList(fromKey, toKey) {
     guard += 1;
   }
   return arr;
-}
-
-function formatScheduleName(fullName, jobTitleCode, format = 'title_last_name') {
-  const name = String(fullName || '').trim();
-  if (format === 'full_name') return name;
-  const parts = name.split(/\s+/).filter(Boolean);
-  const lastName = parts[parts.length - 1] || name;
-  if (format === 'last_name') return lastName;
-  return `${jobTitleCode || ''} ${lastName}`.trim();
 }
 
 function getRootDeptName(slot) {
@@ -242,7 +234,7 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
             if (slot.slot_kind === 'note') {
               return String(assign.note || '').toLowerCase().includes(q);
             }
-            const display = formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat);
+            const display = formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat, assign.job_title_name);
             return `${assign.employee_name || ''} ${display} ${assign.employee_code || ''}`.toLowerCase().includes(q);
           });
           if (!hasMatch) continue;
@@ -300,7 +292,7 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
           slot.slot_kind === 'note'
             ? assign?.note || ''
             : assign?.employee_name
-            ? formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat)
+            ? formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat, assign.job_title_name)
             : '';
       });
       return obj;
@@ -616,7 +608,7 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
                       const displayText = isNoteSlot
                         ? assign?.note || ''
                         : assign?.employee_name
-                        ? formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat)
+                        ? formatScheduleName(assign.employee_name, assign.job_title_code, nameFormat, assign.job_title_name)
                         : '';
                       const isMatch =
                         searchEmp.trim() &&

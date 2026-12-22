@@ -335,6 +335,42 @@ async function ensureScheduleTables() {
     }
   }
 
+  // Ensure "Bác sĩ hợp tác" job title & sample employees exist (idempotent)
+  await pool.query(
+    `INSERT INTO job_titles (code, name, color, sort_order)
+     SELECT 'BSHT', 'Bác sĩ hợp tác', '#0E7490', 6
+     FROM DUAL
+     WHERE NOT EXISTS (
+       SELECT 1 FROM job_titles WHERE code = 'BSHT' OR LOWER(TRIM(name)) = 'bác sĩ hợp tác'
+     )`
+  );
+  {
+    const [htRows] = await pool.query(
+      `SELECT id FROM job_titles WHERE code = 'BSHT' OR LOWER(TRIM(name)) = 'bác sĩ hợp tác' LIMIT 1`
+    );
+    const htId = htRows[0]?.id;
+    if (htId) {
+      const [depts] = await pool.query(`SELECT id, code FROM departments WHERE code IN ('KHOA_NGOAI', 'KHOA_SAN')`);
+      const deptByCode = new Map(depts.map((d) => [String(d.code).toUpperCase(), d.id]));
+      const ngoaiId = deptByCode.get('KHOA_NGOAI');
+      const sanId = deptByCode.get('KHOA_SAN');
+      if (ngoaiId) {
+        await pool.query(
+          `INSERT IGNORE INTO employees (code, full_name, short_name, job_title_id, primary_department_id, phone, email)
+           VALUES ('NV013', 'Nguyễn Minh Khôi', 'BS Khôi (HT)', ?, ?, '0901234013', 'khoi.nm@thuanmy.vn')`,
+          [htId, ngoaiId]
+        );
+      }
+      if (sanId) {
+        await pool.query(
+          `INSERT IGNORE INTO employees (code, full_name, short_name, job_title_id, primary_department_id, phone, email)
+           VALUES ('NV014', 'Trần Quốc Hưng', 'BS Hưng (HT)', ?, ?, '0901234014', 'hung.tq@thuanmy.vn')`,
+          [htId, sanId]
+        );
+      }
+    }
+  }
+
   tablesEnsured = true;
 }
 

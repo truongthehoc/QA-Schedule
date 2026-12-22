@@ -4,6 +4,7 @@ export const initialJobTitles = [
   { id: 3, code: 'HS', name: 'Hộ sinh', color: '#9D174D', sort_order: 3, is_active: 1 },
   { id: 4, code: 'KTV', name: 'Kỹ thuật viên Y', color: '#0F766E', sort_order: 4, is_active: 1 },
   { id: 5, code: 'CNXN', name: 'Cử nhân Xét nghiệm', color: '#6B21A8', sort_order: 5, is_active: 1 },
+  { id: 6, code: 'BSHT', name: 'Bác sĩ hợp tác', color: '#0E7490', sort_order: 6, is_active: 1 },
 ];
 
 export const initialDepartments = [
@@ -56,6 +57,8 @@ export const initialEmployees = [
   { id: 10, code: 'NV010', full_name: 'Đỗ Văn Tuấn', short_name: 'KTV Tuấn', job_title_id: 4, primary_department_id: 40, phone: '0901234010', email: 'tuan.dv@thuanmy.vn', is_active: 1 },
   { id: 11, code: 'NV011', full_name: 'Trịnh Mỹ Duyên', short_name: 'CNXN Duyên', job_title_id: 5, primary_department_id: 40, phone: '0901234011', email: 'duyen.tm@thuanmy.vn', is_active: 1 },
   { id: 12, code: 'NV012', full_name: 'Phan Quang Huy', short_name: 'BS Huy', job_title_id: 1, primary_department_id: 41, phone: '0901234012', email: 'huy.pq@thuanmy.vn', is_active: 1 },
+  { id: 13, code: 'NV013', full_name: 'Nguyễn Minh Khôi', short_name: 'BS Khôi (HT)', job_title_id: 6, primary_department_id: 11, phone: '0901234013', email: 'khoi.nm@thuanmy.vn', is_active: 1 },
+  { id: 14, code: 'NV014', full_name: 'Trần Quốc Hưng', short_name: 'BS Hưng (HT)', job_title_id: 6, primary_department_id: 31, phone: '0901234014', email: 'hung.tq@thuanmy.vn', is_active: 1 },
 ];
 
 export const initialUsers = [

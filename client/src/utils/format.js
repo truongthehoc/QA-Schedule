@@ -40,11 +40,40 @@ export function formatDateTimeVN(value, { withSeconds = false } = {}) {
   return `${datePart} ${timePart}`;
 }
 
-export function formatScheduleName(fullName, jobTitleCode, format = 'title_last_name') {
-  const name = String(fullName || '').trim();
-  if (format === 'full_name') return name;
-  const parts = name.split(/\s+/).filter(Boolean);
-  const lastName = parts[parts.length - 1] || name;
-  if (format === 'last_name') return lastName;
-  return `${jobTitleCode || ''} ${lastName}`.trim();
+export function isCollaboratingDoctor(jobTitleName, jobTitleCode) {
+  const name = String(jobTitleName || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFC');
+  const code = String(jobTitleCode || '')
+    .trim()
+    .toUpperCase();
+  if (code === 'BSHT' || code === 'BS_HT' || code === 'BS-HT') return true;
+  return name.includes('bác sĩ hợp tác');
 }
+
+export function formatScheduleName(fullName, jobTitleCode, format = 'title_last_name', jobTitleName = '') {
+  const name = String(fullName || '').trim();
+  const isHT = isCollaboratingDoctor(jobTitleName, jobTitleCode);
+  let base;
+  if (format === 'full_name') {
+    base = name;
+  } else {
+    const parts = name.split(/\s+/).filter(Boolean);
+    const lastName = parts[parts.length - 1] || name;
+    if (format === 'last_name') {
+      base = lastName;
+    } else {
+      const codeUpper = String(jobTitleCode || '').trim().toUpperCase();
+      const prefix = isHT && (codeUpper === 'BSHT' || codeUpper === 'BS_HT' || codeUpper === 'BS-HT')
+        ? 'BS'
+        : (jobTitleCode || '');
+      base = `${prefix} ${lastName}`.trim();
+    }
+  }
+  if (isHT && base && !/\(HT\)\s*$/i.test(base)) {
+    return `${base} (HT)`;
+  }
+  return base;
+}
+

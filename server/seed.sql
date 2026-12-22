@@ -6,7 +6,8 @@ INSERT IGNORE INTO `job_titles` (`code`, `name`, `color`, `sort_order`) VALUES
   ('DD',   'Điều dưỡng',             '#2B6CB0', 2),
   ('HS',   'Hộ sinh',                '#9D174D', 3),
   ('KTV',  'Kỹ thuật viên Y',        '#0F766E', 4),
-  ('CNXN', 'Cử nhân Xét nghiệm',     '#6B21A8', 5);
+  ('CNXN', 'Cử nhân Xét nghiệm',     '#6B21A8', 5),
+  ('BSHT', 'Bác sĩ hợp tác',         '#0E7490', 6);
 
 -- Khoa / Phòng cấp 1 (Chuyên khoa / Hệ)
 INSERT IGNORE INTO `departments` (`id`, `code`, `name`, `parent_id`, `sort_order`, `description`) VALUES
@@ -66,5 +67,13 @@ INSERT IGNORE INTO `employees` (`id`, `code`, `full_name`, `short_name`, `job_ti
   (10, 'NV010', 'Đỗ Văn Tuấn',       'KTV Tuấn',  4, 40, '0901234010', 'tuan.dv@thuanmy.vn'),
   (11, 'NV011', 'Trịnh Mỹ Duyên',    'CNXN Duyên',5, 40, '0901234011', 'duyen.tm@thuanmy.vn'),
   (12, 'NV012', 'Phan Quang Huy',    'BS Huy',    1, 41, '0901234012', 'huy.pq@thuanmy.vn');
+
+-- Nhân viên mẫu chức danh Bác sĩ hợp tác
+INSERT IGNORE INTO `employees` (`id`, `code`, `full_name`, `short_name`, `job_title_id`, `primary_department_id`, `phone`, `email`)
+SELECT 13, 'NV013', 'Nguyễn Minh Khôi', 'BS Khôi (HT)', jt.id, 11, '0901234013', 'khoi.nm@thuanmy.vn'
+FROM `job_titles` jt WHERE jt.code = 'BSHT'
+UNION ALL
+SELECT 14, 'NV014', 'Trần Quốc Hưng',   'BS Hưng (HT)', jt.id, 31, '0901234014', 'hung.tq@thuanmy.vn'
+FROM `job_titles` jt WHERE jt.code = 'BSHT';
 
 -- Tài khoản mẫu được khởi tạo bởi src/initDb.js (mật khẩu mặc định: Admin@123)
