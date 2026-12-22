@@ -4,11 +4,11 @@ import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
 
-dotenv.config();
-
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const SERVER_ROOT = path.resolve(__dirname, '..');
 export const ENV_PATH = path.join(SERVER_ROOT, '.env');
+
+dotenv.config({ path: ENV_PATH });
 
 export function getDbConfig() {
   return {
