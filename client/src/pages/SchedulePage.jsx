@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  FileText,
   ListChecks,
   Mail,
   Pencil,
@@ -18,6 +19,7 @@ import {
 import Modal from '../components/Modal.jsx';
 import Pagination from '../components/Pagination.jsx';
 import SearchableSelect from '../components/SearchableSelect.jsx';
+import SchedulePdfExportModal from '../components/SchedulePdfExportModal.jsx';
 import { formatScheduleName, isCollaboratingDoctor } from '../utils/format.js';
 import DateInputVN from '../components/DateInputVN.jsx';
 import { api } from '../api.js';
@@ -287,6 +289,7 @@ export default function SchedulePage({
   const [toDate, setToDate] = useState(initialMonth.to);
   const [filterRootDept, setFilterRootDept] = useState('');
   const [highlightQuery, setHighlightQuery] = useState('');
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [colWidths, setColWidths] = useState(() => loadColWidths());
   const [resizingKey, setResizingKey] = useState(null);
 
@@ -857,10 +860,25 @@ export default function SchedulePage({
             Tự động lọc nhân viên theo đúng chức danh của từng vị trí và cảnh báo trùng giờ trực.
           </p>
         </div>
-        {tab === 'slots' && (
+        {tab === 'slots' ? (
           <button type="button" className="btn btn-primary" onClick={openCreateSlot}>
             <Plus size={16} />
             Thêm vị trí định biên
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              if (!matrixRows.length || !dateList.length) {
+                notify('Không có dữ liệu lịch để xuất PDF.', 'error');
+                return;
+              }
+              setPdfModalOpen(true);
+            }}
+          >
+            <FileText size={15} />
+            Xuất PDF
           </button>
         )}
       </div>
@@ -1837,6 +1855,23 @@ export default function SchedulePage({
           )}
         </div>
       )}
+      <SchedulePdfExportModal
+        open={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        matrixRows={matrixRows}
+        dateList={dateList}
+        assignmentMap={assignmentMap}
+        fromDate={fromDate}
+        toDate={toDate}
+        nameFormat={nameFormat}
+        settings={settings}
+        filterSummary={
+          filterRootDept
+            ? `Chuyên khoa: ${rootDepartments.find((rd) => String(rd.id) === String(filterRootDept))?.name || ''}`
+            : ''
+        }
+        notify={notify}
+      />
     </div>
   );
 }

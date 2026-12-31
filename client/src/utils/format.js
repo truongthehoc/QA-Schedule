@@ -29,8 +29,7 @@ export function formatDateVN(value) {
 
 export function formatDateTimeVN(value, { withSeconds = false } = {}) {
   if (!value) return '—';
-  const normalized = String(value).replace(' ', 'T');
-  const d = new Date(normalized);
+  const d = value instanceof Date ? value : new Date(String(value).replace(' ', 'T'));
   if (Number.isNaN(d.getTime())) return String(value);
   const pad = (n) => String(n).padStart(2, '0');
   const datePart = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;

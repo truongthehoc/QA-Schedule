@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  FileText,
   LayoutList,
   Mail,
   Phone,
@@ -12,6 +13,7 @@ import {
   Table2,
 } from 'lucide-react';
 import DateInputVN from '../components/DateInputVN.jsx';
+import SchedulePdfExportModal from '../components/SchedulePdfExportModal.jsx';
 import { api } from '../api.js';
 import { formatScheduleName, SHIFT_TYPE_META } from '../utils/format.js';
 
@@ -164,6 +166,7 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
     typeof window !== 'undefined' && window.innerWidth <= 768 ? 'agenda' : 'matrix'
   );
   const [selectedDateKey, setSelectedDateKey] = useState(() => formatDateKey(new Date()));
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
 
   function showHoverCard(e, assign) {
     if (!assign || !assign.employee_id) return;
@@ -391,10 +394,26 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
             Lịch làm việc &amp; trực toàn viện công khai (chế độ chỉ xem dành cho tất cả người dùng).
           </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={handleExportExcel}>
-          <Download size={15} />
-          Xuất Excel
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              if (!matrixRows.length || !dateList.length) {
+                notify('Không có dữ liệu lịch để xuất PDF.', 'error');
+                return;
+              }
+              setPdfModalOpen(true);
+            }}
+          >
+            <FileText size={15} />
+            Xuất PDF
+          </button>
+          <button type="button" className="btn btn-primary" onClick={handleExportExcel}>
+            <Download size={15} />
+            Xuất Excel
+          </button>
+        </div>
       </div>
 
       {/* Summary bar */}
@@ -884,6 +903,28 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
           )}
         </div>
       )}
+      <SchedulePdfExportModal
+        open={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        matrixRows={matrixRows}
+        dateList={dateList}
+        assignmentMap={assignmentMap}
+        fromDate={fromDate}
+        toDate={toDate}
+        nameFormat={nameFormat}
+        settings={settings}
+        filterSummary={[
+          filterRootDept
+            ? `Chuyên khoa: ${rootDepartments.find((rd) => String(rd.id) === String(filterRootDept))?.name || ''}`
+            : '',
+          filterTitle
+            ? `Chức danh: ${jobTitles.find((jt) => String(jt.id) === String(filterTitle))?.name || ''}`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('  ·  ')}
+        notify={notify}
+      />
     </div>
   );
 }
