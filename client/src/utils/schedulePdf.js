@@ -338,10 +338,12 @@ function drawPageHeader(doc, layout, {
     doc.addImage(logo.dataUrl, 'PNG', logoX, logoY, layout.logoBox.w, layout.logoBox.h, undefined, 'FAST');
   }
 
+  const headerTextRgb = [25, 0, 114]; // #190072
+
   if (layout.compLines.length) {
     doc.setFont(FONT_FAMILY, 'bold');
     doc.setFontSize(layout.compFontSize);
-    doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+    doc.setTextColor(headerTextRgb[0], headerTextRgb[1], headerTextRgb[2]);
     doc.text(layout.compLines, layout.leftCenterX, layout.compStartY, { align: 'center' });
 
     if (layout.addrLines.length) {
@@ -355,7 +357,7 @@ function drawPageHeader(doc, layout, {
   // Center: Main title
   doc.setFont(FONT_FAMILY, 'bold');
   doc.setFontSize(layout.titleFontSize);
-  doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+  doc.setTextColor(headerTextRgb[0], headerTextRgb[1], headerTextRgb[2]);
   doc.text(layout.titleLines, centerX, layout.titleY, { align: 'center' });
 
   // Center: Time range ("Thời gian: Từ ... đến ...")

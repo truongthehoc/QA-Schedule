@@ -3203,7 +3203,7 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
 .pdf-preview-company {
   font-size: 9.5px;
   font-weight: 700;
-  color: var(--primary);
+  color: #190072;
   line-height: 1.25;
   word-break: break-word;
 }
@@ -3226,7 +3226,7 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
 .pdf-preview-title {
   font-size: 13px;
   font-weight: 700;
-  color: var(--primary);
+  color: #190072;
   line-height: 1.3;
   word-break: break-word;
 }
