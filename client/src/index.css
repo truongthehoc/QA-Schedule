@@ -3186,14 +3186,17 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
 .pdf-preview-top {
   display: grid;
   grid-template-columns: minmax(76px, 1fr) minmax(0, 2.5fr) minmax(76px, 1fr);
-  align-items: start;
+  align-items: center;
   gap: 10px;
 }
 
 .pdf-preview-left {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  text-align: center;
+  justify-self: start;
+  gap: 3px;
   min-width: 0;
 }
 
@@ -3248,8 +3251,8 @@ table.matrix-table tbody tr.matrix-duty-start > td:not(.matrix-sticky-root):not(
 }
 
 .pdf-preview-logo {
-  max-width: 82px;
-  max-height: 40px;
+  max-width: 76px;
+  max-height: 34px;
   object-fit: contain;
   display: block;
 }

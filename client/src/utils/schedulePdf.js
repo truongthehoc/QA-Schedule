@@ -222,8 +222,8 @@ function measureHeaderHeight(doc, {
   logo,
 }) {
   const isA3 = paperSize === 'a3';
-  const maxLogoW = isA3 ? 44 : 36;
-  const maxLogoH = isA3 ? 18 : 15;
+  const maxLogoW = isA3 ? 38 : 32;
+  const maxLogoH = isA3 ? 16 : 13.5;
 
   let logoBox = null;
   if (logo) {
@@ -234,8 +234,51 @@ function measureHeaderHeight(doc, {
     };
   }
 
-  const leftBlockW = companyName ? (isA3 ? 72 : 54) : 0;
-  const sideReserve = Math.max(logoBox ? logoBox.w + 6 : 0, leftBlockW ? leftBlockW + 4 : 0);
+  const leftBlockMaxW = isA3 ? 72 : 54;
+  const compFontSize = isA3 ? 9 : 8;
+  const addrFontSize = isA3 ? 7.5 : 6.8;
+
+  let compLines = [];
+  let addrLines = [];
+  let maxTextW = 0;
+
+  if (companyName) {
+    doc.setFont(FONT_FAMILY, 'bold');
+    doc.setFontSize(compFontSize);
+    compLines = doc.splitTextToSize(companyName.toUpperCase(), leftBlockMaxW);
+    compLines.forEach((line) => {
+      maxTextW = Math.max(maxTextW, doc.getTextWidth(line));
+    });
+    if (companyAddress) {
+      doc.setFont(FONT_FAMILY, 'normal');
+      doc.setFontSize(addrFontSize);
+      addrLines = doc.splitTextToSize(companyAddress, leftBlockMaxW).slice(0, 2);
+      addrLines.forEach((line) => {
+        maxTextW = Math.max(maxTextW, doc.getTextWidth(line));
+      });
+    }
+  }
+
+  const leftStackW = Math.min(leftBlockMaxW, Math.max(logoBox ? logoBox.w : 0, maxTextW));
+  const leftCenterX = marginX + leftStackW / 2;
+
+  let leftCursorY = marginTop;
+  let compStartY = marginTop + 4;
+  let addrStartY = marginTop + 4;
+
+  if (logoBox) {
+    leftCursorY += logoBox.h;
+  }
+  if (compLines.length) {
+    compStartY = logoBox ? leftCursorY + 3.2 : marginTop + 4;
+    leftCursorY = compStartY + (compLines.length - 1) * 3.4 + 1.2;
+    if (addrLines.length) {
+      addrStartY = leftCursorY + 2.4;
+      leftCursorY = addrStartY + (addrLines.length - 1) * 3.0 + 1.0;
+    }
+  }
+
+  const sideReserve = leftStackW > 0 ? leftStackW + 6 : 0;
   const titleMaxW = Math.max(115, pageWidth - 2 * (marginX + Math.min(sideReserve, isA3 ? 76 : 58)));
 
   const titleFontSize = isA3 ? 15.5 : 13;
@@ -244,41 +287,32 @@ function measureHeaderHeight(doc, {
   const titleLines = doc.splitTextToSize(titleText, titleMaxW);
   const titleLineH = titleFontSize * 0.43;
 
-  let textY = marginTop + 5.2;
-  textY += titleLines.length * titleLineH;
-
-  // Time range line
-  textY += 4.6;
-
-  // Optional filter / chunk subtitle
   const subParts = [filterSummary, chunkLabel].filter(Boolean);
-  if (subParts.length) {
-    textY += 4.2;
-  }
+  const centerBlockH =
+    titleLines.length * titleLineH +
+    4.6 +
+    (subParts.length ? 4.2 : 0);
 
-  let leftBottomY = marginTop;
-  if (companyName) {
-    doc.setFont(FONT_FAMILY, 'bold');
-    doc.setFontSize(isA3 ? 9 : 8);
-    const compLines = doc.splitTextToSize(companyName.toUpperCase(), leftBlockW);
-    leftBottomY = marginTop + 4 + compLines.length * 3.4;
-    if (companyAddress) {
-      doc.setFont(FONT_FAMILY, 'normal');
-      doc.setFontSize(isA3 ? 7.5 : 6.8);
-      const addrLines = doc.splitTextToSize(companyAddress, leftBlockW).slice(0, 2);
-      leftBottomY += addrLines.length * 3.0;
-    }
-  }
-
-  const logoBottomY = logoBox ? marginTop + logoBox.h : marginTop;
-  const dividerY = Math.max(textY + 1.8, logoBottomY + 2.2, leftBottomY + 2.0);
+  const leftBlockH = Math.max(0, leftCursorY - marginTop);
+  const contentH = Math.max(centerBlockH, leftBlockH);
+  const centerTopOffset = Math.max(0, (contentH - centerBlockH) / 2);
+  const titleY = marginTop + centerTopOffset + titleLineH * 0.85;
+  const dividerY = marginTop + contentH + 2.4;
 
   return {
     logoBox,
-    leftBlockW,
+    leftStackW,
+    leftCenterX,
+    compLines,
+    compFontSize,
+    compStartY,
+    addrLines,
+    addrFontSize,
+    addrStartY,
     titleLines,
     titleFontSize,
     titleLineH,
+    titleY,
     subParts,
     dividerY,
     tableStartY: dividerY + 2.8,
@@ -291,47 +325,41 @@ function drawPageHeader(doc, layout, {
   marginTop,
   paperSize,
   timeRangeText,
-  companyName,
-  companyAddress,
   logo,
   primaryRgb,
 }) {
   const isA3 = paperSize === 'a3';
   const centerX = pageWidth / 2;
 
-  // Top-left: subtle company name & address
-  if (companyName) {
-    doc.setFont(FONT_FAMILY, 'bold');
-    doc.setFontSize(isA3 ? 9 : 8);
-    doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-    const compLines = doc.splitTextToSize(companyName.toUpperCase(), layout.leftBlockW);
-    doc.text(compLines, marginX, marginTop + 4);
-
-    if (companyAddress) {
-      doc.setFont(FONT_FAMILY, 'normal');
-      doc.setFontSize(isA3 ? 7.5 : 6.8);
-      doc.setTextColor(100, 116, 139);
-      const addrLines = doc.splitTextToSize(companyAddress, layout.leftBlockW).slice(0, 2);
-      doc.text(addrLines, marginX, marginTop + 4 + compLines.length * 3.5 + 0.5);
-    }
-  }
-
-  // Top-right corner: Logo ("Có logo trên góc phải cùng")
+  // Top-left: Logo stacked directly above company name & address
   if (logo && layout.logoBox) {
-    const logoX = pageWidth - marginX - layout.logoBox.w;
+    const logoX = layout.leftCenterX - layout.logoBox.w / 2;
     const logoY = marginTop;
     doc.addImage(logo.dataUrl, 'PNG', logoX, logoY, layout.logoBox.w, layout.logoBox.h, undefined, 'FAST');
+  }
+
+  if (layout.compLines.length) {
+    doc.setFont(FONT_FAMILY, 'bold');
+    doc.setFontSize(layout.compFontSize);
+    doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+    doc.text(layout.compLines, layout.leftCenterX, layout.compStartY, { align: 'center' });
+
+    if (layout.addrLines.length) {
+      doc.setFont(FONT_FAMILY, 'normal');
+      doc.setFontSize(layout.addrFontSize);
+      doc.setTextColor(100, 116, 139);
+      doc.text(layout.addrLines, layout.leftCenterX, layout.addrStartY, { align: 'center' });
+    }
   }
 
   // Center: Main title
   doc.setFont(FONT_FAMILY, 'bold');
   doc.setFontSize(layout.titleFontSize);
   doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-  const titleY = marginTop + 5.2;
-  doc.text(layout.titleLines, centerX, titleY, { align: 'center' });
+  doc.text(layout.titleLines, centerX, layout.titleY, { align: 'center' });
 
   // Center: Time range ("Thời gian: Từ ... đến ...")
-  const timeY = titleY + layout.titleLines.length * layout.titleLineH + 1.2;
+  const timeY = layout.titleY + (layout.titleLines.length - 1) * layout.titleLineH + 5.2;
   doc.setFont(FONT_FAMILY, 'italic');
   doc.setFontSize(isA3 ? 10.5 : 9.4);
   doc.setTextColor(30, 41, 59);

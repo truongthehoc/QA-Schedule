@@ -143,6 +143,11 @@ export default function SchedulePdfExportModal({
       <div className="pdf-header-preview">
         <div className="pdf-preview-top">
           <div className="pdf-preview-left">
+            {activeLogo ? (
+              <img src={activeLogo} alt="Logo đơn vị" className="pdf-preview-logo" />
+            ) : (
+              <div className="pdf-preview-logo-empty">Chưa có logo</div>
+            )}
             {companyName && <div className="pdf-preview-company">{companyName.toUpperCase()}</div>}
             {companyAddress && <div className="pdf-preview-address">{companyAddress}</div>}
           </div>
@@ -153,13 +158,7 @@ export default function SchedulePdfExportModal({
             {filterSummary && <div className="pdf-preview-filter">{filterSummary}</div>}
           </div>
 
-          <div className="pdf-preview-right">
-            {activeLogo ? (
-              <img src={activeLogo} alt="Logo đơn vị" className="pdf-preview-logo" />
-            ) : (
-              <div className="pdf-preview-logo-empty">Chưa có logo</div>
-            )}
-          </div>
+          <div className="pdf-preview-right" aria-hidden="true" />
         </div>
         <div className="pdf-preview-rule" />
         <div className="pdf-preview-meta">
@@ -264,7 +263,7 @@ export default function SchedulePdfExportModal({
 
       {/* Logo controls */}
       <div className="field">
-        <label>Logo góc trên bên phải</label>
+        <label>Logo góc trên bên trái (phía trên tên đơn vị)</label>
         <input
           ref={fileRef}
           type="file"
