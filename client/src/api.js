@@ -846,14 +846,36 @@ export const api = {
   },
   async getMyPermissions() {
     if (isDemoMode()) {
+      const defaultAdminPerms = [
+        'overview.view', 'schedule.view', 'schedule.manage', 'schedule.manage_leadership',
+        'schedule.export_pdf', 'schedule.export_excel', 'slots.manage',
+        'departments.manage', 'job_titles.manage', 'employees.manage',
+        'shifts.manage', 'users.manage', 'roles.manage', 'settings.manage',
+      ];
+      let perms = defaultAdminPerms;
+      let leadershipDepartmentIds = [];
+      try {
+        const saved = localStorage.getItem('qa_schedule_demo_perms');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed?.admin && typeof parsed.admin === 'object') {
+            perms = defaultAdminPerms.filter((key) =>
+              key in parsed.admin ? Boolean(parsed.admin[key]) : true
+            );
+          }
+        }
+        const savedDepts = localStorage.getItem('qa_schedule_demo_leadership_depts');
+        if (savedDepts) {
+          const parsedDepts = JSON.parse(savedDepts);
+          if (Array.isArray(parsedDepts)) leadershipDepartmentIds = parsedDepts.map(Number);
+        }
+      } catch {
+        // ignore
+      }
       return {
         role: 'admin',
-        permissions: [
-          'overview.view', 'schedule.view', 'schedule.manage', 'schedule.manage_leadership', 'slots.manage',
-          'departments.manage', 'job_titles.manage', 'employees.manage',
-          'shifts.manage', 'users.manage', 'roles.manage', 'settings.manage',
-        ],
-        leadershipDepartmentIds: [],
+        permissions: perms,
+        leadershipDepartmentIds,
       };
     }
     return request('/permissions/me');
@@ -871,6 +893,9 @@ export const api = {
         { key: 'overview.view', group: 'Vận hành', label: 'Xem Tổng quan hệ thống' },
         { key: 'schedule.view', group: 'Vận hành', label: 'Xem Lịch làm việc toàn viện' },
         { key: 'schedule.manage', group: 'Vận hành', label: 'Xếp / chỉnh sửa Lịch trực' },
+        { key: 'schedule.manage_leadership', group: 'Vận hành', label: 'Xếp lịch Ban lãnh đạo & Lịch họp' },
+        { key: 'schedule.export_pdf', group: 'Vận hành', label: 'Xuất file lịch làm việc (PDF)' },
+        { key: 'schedule.export_excel', group: 'Vận hành', label: 'Xuất file lịch làm việc (Excel)' },
         { key: 'slots.manage', group: 'Vận hành', label: 'Cấu hình Định biên vị trí' },
         { key: 'departments.manage', group: 'Danh mục tổ chức & nhân sự', label: 'Quản lý Khoa / Phòng & Import' },
         { key: 'job_titles.manage', group: 'Danh mục tổ chức & nhân sự', label: 'Quản lý Chức danh' },
@@ -880,28 +905,39 @@ export const api = {
         { key: 'roles.manage', group: 'Hệ thống', label: 'Cấu hình Phân quyền vai trò' },
         { key: 'settings.manage', group: 'Hệ thống', label: 'Quản lý Cấu hình hệ thống' },
       ];
-      try {
-        const saved = localStorage.getItem('qa_schedule_demo_perms');
-        if (saved) return { roles, catalog, matrix: JSON.parse(saved) };
-      } catch {
-        // ignore
-      }
       const defaults = {
         admin: catalog.map((c) => c.key),
-        khth: ['overview.view', 'schedule.view', 'schedule.manage', 'slots.manage', 'departments.manage', 'job_titles.manage', 'employees.manage', 'shifts.manage'],
+        khth: ['overview.view', 'schedule.view', 'schedule.manage', 'schedule.manage_leadership', 'slots.manage', 'departments.manage', 'job_titles.manage', 'employees.manage', 'shifts.manage'],
         manager: ['overview.view', 'schedule.view', 'schedule.manage', 'slots.manage', 'departments.manage', 'employees.manage', 'shifts.manage'],
         head_nurse: ['overview.view', 'schedule.view', 'schedule.manage'],
         staff: ['overview.view', 'schedule.view'],
       };
+      let savedMatrix = null;
+      let leadershipDepartmentIds = [];
+      try {
+        const saved = localStorage.getItem('qa_schedule_demo_perms');
+        if (saved) savedMatrix = JSON.parse(saved);
+        const savedDepts = localStorage.getItem('qa_schedule_demo_leadership_depts');
+        if (savedDepts) {
+          const parsedDepts = JSON.parse(savedDepts);
+          if (Array.isArray(parsedDepts)) leadershipDepartmentIds = parsedDepts.map(Number);
+        }
+      } catch {
+        // ignore
+      }
       const matrix = {};
       roles.forEach((r) => {
         const set = new Set(defaults[r.key] || []);
         matrix[r.key] = {};
         catalog.forEach((c) => {
-          matrix[r.key][c.key] = set.has(c.key);
+          const savedRole = savedMatrix?.[r.key];
+          matrix[r.key][c.key] =
+            savedRole && c.key in savedRole ? Boolean(savedRole[c.key]) : set.has(c.key);
         });
       });
-      return { roles, catalog, matrix };
+      matrix.admin['roles.manage'] = true;
+      matrix.admin['users.manage'] = true;
+      return { roles, catalog, matrix, leadershipDepartmentIds };
     }
     return request('/permissions');
   },

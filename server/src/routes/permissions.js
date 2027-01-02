@@ -17,6 +17,8 @@ export const PERMISSION_CATALOG = [
   { key: 'schedule.view', group: 'Vận hành', label: 'Xem Lịch làm việc toàn viện' },
   { key: 'schedule.manage', group: 'Vận hành', label: 'Xếp / chỉnh sửa Lịch trực' },
   { key: 'schedule.manage_leadership', group: 'Vận hành', label: 'Xếp lịch Ban lãnh đạo & Lịch họp' },
+  { key: 'schedule.export_pdf', group: 'Vận hành', label: 'Xuất file lịch làm việc (PDF)' },
+  { key: 'schedule.export_excel', group: 'Vận hành', label: 'Xuất file lịch làm việc (Excel)' },
   { key: 'slots.manage', group: 'Vận hành', label: 'Cấu hình Định biên vị trí' },
   { key: 'departments.manage', group: 'Danh mục tổ chức & nhân sự', label: 'Quản lý Khoa / Phòng & Import' },
   { key: 'job_titles.manage', group: 'Danh mục tổ chức & nhân sự', label: 'Quản lý Chức danh' },

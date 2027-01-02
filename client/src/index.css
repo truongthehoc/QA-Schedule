@@ -695,6 +695,11 @@ textarea {
   border-color: var(--border-strong);
 }
 
+.btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
 .btn:focus-visible,
 .nav-item:focus-visible,
 .icon-btn:focus-visible,

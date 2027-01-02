@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Building2, Lock, Save, Search } from 'lucide-react';
 import { api } from '../api.js';
 
-export default function RolesPage({ departments = [], notify }) {
+export default function RolesPage({ departments = [], onSaved, notify }) {
   const [roles, setRoles] = useState([]);
   const [catalog, setCatalog] = useState([]);
   const [matrix, setMatrix] = useState({});
@@ -73,6 +73,7 @@ export default function RolesPage({ departments = [], notify }) {
     setSaving(true);
     try {
       await api.savePermissionsMatrix(matrix, leadershipDeptIds);
+      await onSaved?.();
       notify('Đã lưu phân quyền cho các nhóm vai trò và phòng ban.');
     } catch (err) {
       notify(err.message, 'error');

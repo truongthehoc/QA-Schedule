@@ -847,6 +847,8 @@ export default function SchedulePage({
     }
   }
 
+  const canExportPdf = Array.isArray(permissions) && permissions.includes('schedule.export_pdf');
+
   const currentAssignedEmpId = activeCell
     ? assignmentMap.get(`${activeCell.dateKey}|${activeCell.slot.id}|${activeCell.slotIndex}`)?.employee_id || null
     : null;
@@ -869,7 +871,11 @@ export default function SchedulePage({
           <button
             type="button"
             className="btn btn-primary"
+            disabled={!canExportPdf}
+            aria-disabled={!canExportPdf}
+            title={!canExportPdf ? 'Bạn chưa được cấp quyền xuất file PDF lịch làm việc' : undefined}
             onClick={() => {
+              if (!canExportPdf) return;
               if (!matrixRows.length || !dateList.length) {
                 notify('Không có dữ liệu lịch để xuất PDF.', 'error');
                 return;
@@ -1856,7 +1862,7 @@ export default function SchedulePage({
         </div>
       )}
       <SchedulePdfExportModal
-        open={pdfModalOpen}
+        open={pdfModalOpen && canExportPdf}
         onClose={() => setPdfModalOpen(false)}
         matrixRows={matrixRows}
         dateList={dateList}

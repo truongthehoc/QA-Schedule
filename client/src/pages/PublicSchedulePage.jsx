@@ -149,10 +149,13 @@ const DEFAULT_COL_WIDTHS = {
   day: 110,
 };
 
-export default function PublicSchedulePage({ jobTitles, settings, notify }) {
+export default function PublicSchedulePage({ permissions = [], jobTitles, settings, notify }) {
   const [slots, setSlots] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
+
+  const canExportPdf = Array.isArray(permissions) && permissions.includes('schedule.export_pdf');
+  const canExportExcel = Array.isArray(permissions) && permissions.includes('schedule.export_excel');
 
   const initialMonth = useMemo(() => getMonthBounds(new Date()), []);
   const [fromDate, setFromDate] = useState(initialMonth.from);
@@ -331,6 +334,7 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
   }
 
   async function handleExportExcel() {
+    if (!canExportExcel) return;
     if (!matrixRows.length || !dateList.length) {
       notify('Không có dữ liệu lịch để xuất.', 'error');
       return;
@@ -398,7 +402,11 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
           <button
             type="button"
             className="btn"
+            disabled={!canExportPdf}
+            aria-disabled={!canExportPdf}
+            title={!canExportPdf ? 'Bạn chưa được cấp quyền xuất file PDF lịch làm việc' : undefined}
             onClick={() => {
+              if (!canExportPdf) return;
               if (!matrixRows.length || !dateList.length) {
                 notify('Không có dữ liệu lịch để xuất PDF.', 'error');
                 return;
@@ -409,7 +417,14 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
             <FileText size={15} />
             Xuất PDF
           </button>
-          <button type="button" className="btn btn-primary" onClick={handleExportExcel}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!canExportExcel}
+            aria-disabled={!canExportExcel}
+            title={!canExportExcel ? 'Bạn chưa được cấp quyền xuất file Excel lịch làm việc' : undefined}
+            onClick={handleExportExcel}
+          >
             <Download size={15} />
             Xuất Excel
           </button>
@@ -904,7 +919,7 @@ export default function PublicSchedulePage({ jobTitles, settings, notify }) {
         </div>
       )}
       <SchedulePdfExportModal
-        open={pdfModalOpen}
+        open={pdfModalOpen && canExportPdf}
         onClose={() => setPdfModalOpen(false)}
         matrixRows={matrixRows}
         dateList={dateList}

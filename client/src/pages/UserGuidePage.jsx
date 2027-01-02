@@ -169,10 +169,10 @@ const GUIDE_SECTIONS = [
         ],
       },
       {
-        heading: 'Xuất file Excel',
+        heading: 'Xuất file PDF & Excel',
         items: [
-          'Sau khi chọn khoảng ngày và bộ lọc mong muốn, bấm nút Xuất Excel.',
-          'File Excel xuất ra bao gồm đầy đủ Chuyên khoa, Khoa/Phòng, Chức danh, Nhiệm vụ/Vị trí, Thời gian và từng ngày (kể cả nội dung LỊCH HỌP).',
+          'Sau khi chọn khoảng ngày và bộ lọc mong muốn, bấm nút Xuất PDF hoặc Xuất Excel (nút chỉ được kích hoạt khi vai trò của bạn đã được cấp quyền schedule.export_pdf / schedule.export_excel trong danh mục Phân quyền).',
+          'File xuất ra bao gồm đầy đủ Chuyên khoa, Khoa/Phòng, Chức danh, Nhiệm vụ/Vị trí, Thời gian và từng ngày (kể cả nội dung LỊCH HỌP).',
         ],
       },
     ],

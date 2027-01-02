@@ -686,6 +686,7 @@ export default function App() {
           )}
           {page === 'public-schedule' && (
             <PublicSchedulePage
+              permissions={permissions || []}
               jobTitles={jobTitles}
               settings={settings}
               notify={notify}
@@ -726,7 +727,7 @@ export default function App() {
               askConfirm={askConfirm}
             />
           )}
-          {page === 'roles' && <RolesPage departments={departments} notify={notify} />}
+          {page === 'roles' && <RolesPage departments={departments} onSaved={loadAll} notify={notify} />}
           {page === 'settings' && (
             <SettingsPage settings={settings} onSaved={setSettings} notify={notify} />
           )}
