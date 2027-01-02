@@ -792,17 +792,19 @@ export const api = {
     }
     return request(`/schedule/slots/${id}`, { method: 'DELETE' });
   },
-  async listAssignments(start, end) {
+  async listAssignments(start, end, { approvedOnly = false } = {}) {
     if (isDemoMode()) {
       const db = readDemoDb();
       return (db.assignments || [])
         .filter((a) => a.work_date >= start && a.work_date <= end)
+        .filter((a) => !approvedOnly || (a.approval_status || 'approved') === 'approved')
         .map((a) => {
           const emp = db.employees.find((e) => e.id === a.employee_id);
           const jt = emp ? db.jobTitles.find((j) => j.id === emp.job_title_id) : null;
           const dept = emp ? db.departments.find((d) => d.id === emp.primary_department_id) : null;
           return {
             ...a,
+            approval_status: a.approval_status || 'approved',
             employee_name: emp?.full_name || '',
             employee_code: emp?.code || '',
             employee_phone: emp?.phone || '',
@@ -814,13 +816,28 @@ export const api = {
           };
         });
     }
-    return request(`/schedule/assignments?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
+    const qs = new URLSearchParams({ start, end });
+    if (approvedOnly) qs.set('approved_only', '1');
+    return request(`/schedule/assignments?${qs.toString()}`);
   },
   async saveAssignment(payload) {
     if (isDemoMode()) {
       const db = readDemoDb();
       if (!Array.isArray(db.assignments)) db.assignments = [];
       const idx = Math.max(1, Number(payload.slot_index) || 1);
+      const existing = db.assignments.find(
+        (a) =>
+          a.work_date === payload.work_date &&
+          a.schedule_slot_id === Number(payload.schedule_slot_id) &&
+          a.slot_index === idx
+      );
+      if (existing && (existing.approval_status === 'pending' || existing.approval_status === 'approved')) {
+        throw new Error(
+          existing.approval_status === 'pending'
+            ? 'Lịch đang chờ duyệt (đã gửi duyệt) nên không thể chỉnh sửa hoặc xóa.'
+            : 'Lịch đã được duyệt nên không thể chỉnh sửa hoặc xóa.'
+        );
+      }
       db.assignments = db.assignments.filter(
         (a) =>
           !(
@@ -829,25 +846,399 @@ export const api = {
             a.slot_index === idx
           )
       );
-      if (payload.employee_id) {
+      if (payload.employee_id || payload.note) {
         db.assignments.push({
           id: nextId(db.assignments),
           work_date: payload.work_date,
           schedule_slot_id: Number(payload.schedule_slot_id),
           slot_index: idx,
-          employee_id: Number(payload.employee_id),
+          employee_id: payload.employee_id ? Number(payload.employee_id) : null,
           note: payload.note || null,
+          approval_status: 'draft',
+          submitted_by: null,
+          submitted_at: null,
+          approved_by: null,
+          approved_at: null,
+          reject_reason: null,
         });
       }
       saveDemoDb(db);
-      return { ok: true };
+      return { ok: true, approval_status: 'draft' };
     }
     return request('/schedule/assignments', { method: 'PUT', body: JSON.stringify(payload) });
   },
+  async listPendingApprovals({ start, end } = {}) {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      const deptById = new Map((db.departments || []).map((d) => [Number(d.id), d]));
+      const getRootId = (deptId) => {
+        let cur = deptById.get(Number(deptId));
+        const seen = new Set();
+        while (cur && cur.parent_id && !seen.has(cur.id)) {
+          seen.add(cur.id);
+          const p = deptById.get(Number(cur.parent_id));
+          if (!p) break;
+          cur = p;
+        }
+        return cur ? Number(cur.id) : Number(deptId);
+      };
+      const pending = (db.assignments || []).filter(
+        (a) => a.approval_status === 'pending' && (!start || a.work_date >= start) && (!end || a.work_date <= end)
+      );
+      const groups = new Map();
+      pending.forEach((a) => {
+        const sl = (db.scheduleSlots || []).find((s) => s.id === a.schedule_slot_id);
+        if (!sl) return;
+        const sh = (db.shifts || []).find((s) => s.id === sl.shift_id);
+        const emp = (db.employees || []).find((e) => e.id === a.employee_id);
+        const jt = emp ? (db.jobTitles || []).find((j) => j.id === emp.job_title_id) : null;
+        const d = deptById.get(Number(sl.department_id));
+        const rootId = getRootId(sl.department_id);
+        const root = deptById.get(rootId);
+        if (!groups.has(rootId)) {
+          groups.set(rootId, {
+            root_department_id: rootId,
+            root_department_name: root?.name || d?.name || '—',
+            count: 0,
+            min_date: a.work_date,
+            max_date: a.work_date,
+            submitted_by_name: 'Demo User',
+            submitted_at: a.submitted_at || new Date().toISOString(),
+            items: [],
+          });
+        }
+        const g = groups.get(rootId);
+        g.count += 1;
+        if (a.work_date < g.min_date) g.min_date = a.work_date;
+        if (a.work_date > g.max_date) g.max_date = a.work_date;
+        g.items.push({
+          ...a,
+          department_id: sl.department_id,
+          department_name: d?.name || '',
+          duty_name: sl.duty_name,
+          slot_kind: sl.slot_kind || 'staff',
+          start_time: sh?.start_time || '',
+          end_time: sh?.end_time || '',
+          employee_name: emp?.full_name || '',
+          employee_code: emp?.code || '',
+          job_title_code: jt?.code || '',
+          job_title_color: jt?.color || '#0F4C5C',
+        });
+      });
+      return Array.from(groups.values());
+    }
+    const qs = new URLSearchParams();
+    if (start) qs.set('start', start);
+    if (end) qs.set('end', end);
+    return request(`/schedule/approvals${qs.toString() ? `?${qs}` : ''}`);
+  },
+  async submitSchedule({ start, end, department_id = null }) {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      const deptById = new Map((db.departments || []).map((d) => [Number(d.id), d]));
+      const getRootId = (deptId) => {
+        let cur = deptById.get(Number(deptId));
+        const seen = new Set();
+        while (cur && cur.parent_id && !seen.has(cur.id)) {
+          seen.add(cur.id);
+          const p = deptById.get(Number(cur.parent_id));
+          if (!p) break;
+          cur = p;
+        }
+        return cur ? Number(cur.id) : Number(deptId);
+      };
+      let updated = 0;
+      const nowIso = new Date().toISOString();
+      db.assignments = (db.assignments || []).map((a) => {
+        if (a.work_date < start || a.work_date > end) return a;
+        if (!['draft', 'rejected'].includes(a.approval_status || 'draft')) return a;
+        const sl = (db.scheduleSlots || []).find((s) => s.id === a.schedule_slot_id);
+        if (department_id && sl && getRootId(sl.department_id) !== Number(department_id)) return a;
+        updated += 1;
+        return { ...a, approval_status: 'pending', submitted_at: nowIso, reject_reason: null };
+      });
+      saveDemoDb(db);
+      return { updated };
+    }
+    return request('/schedule/submit', { method: 'POST', body: JSON.stringify({ start, end, department_id }) });
+  },
+  async approveSchedule({ start, end, department_id = null }) {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      const deptById = new Map((db.departments || []).map((d) => [Number(d.id), d]));
+      const getRootId = (deptId) => {
+        let cur = deptById.get(Number(deptId));
+        const seen = new Set();
+        while (cur && cur.parent_id && !seen.has(cur.id)) {
+          seen.add(cur.id);
+          const p = deptById.get(Number(cur.parent_id));
+          if (!p) break;
+          cur = p;
+        }
+        return cur ? Number(cur.id) : Number(deptId);
+      };
+      let updated = 0;
+      const nowIso = new Date().toISOString();
+      db.assignments = (db.assignments || []).map((a) => {
+        if (a.work_date < start || a.work_date > end) return a;
+        if (a.approval_status !== 'pending') return a;
+        const sl = (db.scheduleSlots || []).find((s) => s.id === a.schedule_slot_id);
+        if (department_id && sl && getRootId(sl.department_id) !== Number(department_id)) return a;
+        updated += 1;
+        return { ...a, approval_status: 'approved', approved_at: nowIso, reject_reason: null };
+      });
+      saveDemoDb(db);
+      return { updated };
+    }
+    return request('/schedule/approve', { method: 'POST', body: JSON.stringify({ start, end, department_id }) });
+  },
+  async rejectSchedule({ start, end, department_id = null, reason = '' }) {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      const deptById = new Map((db.departments || []).map((d) => [Number(d.id), d]));
+      const getRootId = (deptId) => {
+        let cur = deptById.get(Number(deptId));
+        const seen = new Set();
+        while (cur && cur.parent_id && !seen.has(cur.id)) {
+          seen.add(cur.id);
+          const p = deptById.get(Number(cur.parent_id));
+          if (!p) break;
+          cur = p;
+        }
+        return cur ? Number(cur.id) : Number(deptId);
+      };
+      let updated = 0;
+      const nowIso = new Date().toISOString();
+      db.assignments = (db.assignments || []).map((a) => {
+        if (a.work_date < start || a.work_date > end) return a;
+        if (a.approval_status !== 'pending') return a;
+        const sl = (db.scheduleSlots || []).find((s) => s.id === a.schedule_slot_id);
+        if (department_id && sl && getRootId(sl.department_id) !== Number(department_id)) return a;
+        updated += 1;
+        return { ...a, approval_status: 'rejected', approved_at: nowIso, reject_reason: reason?.trim() || null };
+      });
+      saveDemoDb(db);
+      return { updated };
+    }
+    return request('/schedule/reject', { method: 'POST', body: JSON.stringify({ start, end, department_id, reason }) });
+  },
+  // Schedule Periods & Edit Requests
+  async listSchedulePeriods() {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      const now = new Date();
+      let changed = false;
+      const list = (db.schedulePeriods || []).map((p) => {
+        if (p.mode === 'auto') {
+          let nextStatus = p.status;
+          if (p.close_at && now >= new Date(p.close_at)) nextStatus = 'closed';
+          else if (p.open_at && now >= new Date(p.open_at)) nextStatus = 'open';
+          else if (p.open_at && now < new Date(p.open_at)) nextStatus = 'draft';
+          if (nextStatus !== p.status) {
+            changed = true;
+            return { ...p, status: nextStatus };
+          }
+        }
+        return p;
+      });
+      if (changed) {
+        db.schedulePeriods = list;
+        saveDemoDb(db);
+      }
+      return list.sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)) || b.id - a.id);
+    }
+    return request('/schedule-periods');
+  },
+  async getActiveSchedulePeriod() {
+    if (isDemoMode()) {
+      const list = await api.listSchedulePeriods();
+      const activePeriod = list.find((p) => p.status === 'open') || null;
+      return { activePeriod, latestPeriod: list[0] || null };
+    }
+    return request('/schedule-periods/active');
+  },
+  async createSchedulePeriod(payload) {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      if (!Array.isArray(db.schedulePeriods)) db.schedulePeriods = [];
+      const item = {
+        ...payload,
+        id: nextId(db.schedulePeriods),
+        min_scheduled_days: Math.max(0, Number(payload.min_scheduled_days) || 0),
+        notify_all: Boolean(payload.notify_all),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      db.schedulePeriods.push(item);
+      if (item.notify_all && item.status === 'open') {
+        if (!Array.isArray(db.systemNotifications)) db.systemNotifications = [];
+        db.systemNotifications.unshift({
+          id: Date.now(),
+          title: `Đã mở kỳ xếp lịch: ${item.name}`,
+          message: item.announcement || `Kỳ xếp lịch (${item.start_date} → ${item.end_date}) đã mở.`,
+          type: 'period_open',
+          created_at: new Date().toISOString(),
+        });
+      }
+      saveDemoDb(db);
+      return item;
+    }
+    return request('/schedule-periods', { method: 'POST', body: JSON.stringify(payload) });
+  },
+  async updateSchedulePeriod(id, payload) {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      if (!Array.isArray(db.schedulePeriods)) db.schedulePeriods = [];
+      const idx = db.schedulePeriods.findIndex((p) => p.id === Number(id));
+      if (idx === -1) throw new Error('Không tìm thấy kỳ xếp lịch.');
+      db.schedulePeriods[idx] = {
+        ...db.schedulePeriods[idx],
+        ...payload,
+        min_scheduled_days: Math.max(0, Number(payload.min_scheduled_days) || 0),
+        notify_all: Boolean(payload.notify_all),
+        updated_at: new Date().toISOString(),
+      };
+      saveDemoDb(db);
+      return db.schedulePeriods[idx];
+    }
+    return request(`/schedule-periods/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+  },
+  async openSchedulePeriod(id) {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      const idx = (db.schedulePeriods || []).findIndex((p) => p.id === Number(id));
+      if (idx === -1) throw new Error('Không tìm thấy kỳ xếp lịch.');
+      db.schedulePeriods[idx].status = 'open';
+      db.schedulePeriods[idx].mode = 'manual';
+      if (db.schedulePeriods[idx].notify_all) {
+        if (!Array.isArray(db.systemNotifications)) db.systemNotifications = [];
+        db.systemNotifications.unshift({
+          id: Date.now(),
+          title: `Đã mở kỳ xếp lịch: ${db.schedulePeriods[idx].name}`,
+          message: db.schedulePeriods[idx].announcement || 'Kỳ xếp lịch đã được mở.',
+          type: 'period_open',
+          created_at: new Date().toISOString(),
+        });
+      }
+      saveDemoDb(db);
+      return { ok: true, status: 'open' };
+    }
+    return request(`/schedule-periods/${id}/open`, { method: 'POST' });
+  },
+  async closeSchedulePeriod(id) {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      const idx = (db.schedulePeriods || []).findIndex((p) => p.id === Number(id));
+      if (idx === -1) throw new Error('Không tìm thấy kỳ xếp lịch.');
+      db.schedulePeriods[idx].status = 'closed';
+      db.schedulePeriods[idx].mode = 'manual';
+      if (db.schedulePeriods[idx].notify_all) {
+        if (!Array.isArray(db.systemNotifications)) db.systemNotifications = [];
+        db.systemNotifications.unshift({
+          id: Date.now(),
+          title: `Đã đóng kỳ xếp lịch: ${db.schedulePeriods[idx].name}`,
+          message: db.schedulePeriods[idx].announcement || 'Kỳ xếp lịch đã đóng.',
+          type: 'period_close',
+          created_at: new Date().toISOString(),
+        });
+      }
+      saveDemoDb(db);
+      return { ok: true, status: 'closed' };
+    }
+    return request(`/schedule-periods/${id}/close`, { method: 'POST' });
+  },
+  async deleteSchedulePeriod(id) {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      db.schedulePeriods = (db.schedulePeriods || []).filter((p) => p.id !== Number(id));
+      saveDemoDb(db);
+      return { message: 'Đã xóa kỳ xếp lịch.' };
+    }
+    return request(`/schedule-periods/${id}`, { method: 'DELETE' });
+  },
+  async listSystemNotifications() {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      return (db.systemNotifications || []).slice(0, 30);
+    }
+    return request('/schedule-periods/notifications');
+  },
+  async listEditRequests() {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      return (db.editRequests || []).map((r) => {
+        const d = (db.departments || []).find((x) => x.id === r.department_id);
+        const sl = (db.scheduleSlots || []).find((x) => x.id === r.schedule_slot_id);
+        return {
+          ...r,
+          department_name: d?.name || '',
+          duty_name: sl?.duty_name || '',
+          requested_by_name: 'Demo User',
+        };
+      });
+    }
+    return request('/schedule-periods/edit-requests');
+  },
+  async createEditRequest(payload) {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      if (!Array.isArray(db.editRequests)) db.editRequests = [];
+      const item = {
+        ...payload,
+        id: nextId(db.editRequests),
+        status: 'pending',
+        requested_at: new Date().toISOString(),
+      };
+      db.editRequests.unshift(item);
+      saveDemoDb(db);
+      return item;
+    }
+    return request('/schedule-periods/edit-requests', { method: 'POST', body: JSON.stringify(payload) });
+  },
+  async approveEditRequest(id, review_note = '') {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      const reqItem = (db.editRequests || []).find((r) => r.id === Number(id));
+      if (!reqItem) throw new Error('Không tìm thấy yêu cầu.');
+      reqItem.status = 'approved';
+      reqItem.review_note = review_note || null;
+      reqItem.reviewed_at = new Date().toISOString();
+      let unlocked = 0;
+      db.assignments = (db.assignments || []).map((a) => {
+        if (reqItem.schedule_slot_id && reqItem.work_date) {
+          if (a.schedule_slot_id === Number(reqItem.schedule_slot_id) && a.work_date === reqItem.work_date && a.slot_index === (reqItem.slot_index || 1)) {
+            unlocked += 1;
+            return { ...a, approval_status: 'draft', approved_at: null };
+          }
+        } else if (['approved', 'pending'].includes(a.approval_status)) {
+          unlocked += 1;
+          return { ...a, approval_status: 'draft', approved_at: null };
+        }
+        return a;
+      });
+      saveDemoDb(db);
+      return { ok: true, unlocked };
+    }
+    return request(`/schedule-periods/edit-requests/${id}/approve`, { method: 'POST', body: JSON.stringify({ review_note }) });
+  },
+  async rejectEditRequest(id, review_note = '') {
+    if (isDemoMode()) {
+      const db = readDemoDb();
+      const reqItem = (db.editRequests || []).find((r) => r.id === Number(id));
+      if (!reqItem) throw new Error('Không tìm thấy yêu cầu.');
+      reqItem.status = 'rejected';
+      reqItem.review_note = review_note || null;
+      reqItem.reviewed_at = new Date().toISOString();
+      saveDemoDb(db);
+      return { ok: true };
+    }
+    return request(`/schedule-periods/edit-requests/${id}/reject`, { method: 'POST', body: JSON.stringify({ review_note }) });
+  },
+
   async getMyPermissions() {
     if (isDemoMode()) {
       const defaultAdminPerms = [
-        'overview.view', 'schedule.view', 'schedule.manage', 'schedule.manage_leadership',
+        'overview.view', 'schedule.view', 'schedule.manage', 'schedule.approve', 'schedule_periods.manage', 'schedule.manage_leadership',
         'schedule.export_pdf', 'schedule.export_excel', 'slots.manage',
         'departments.manage', 'job_titles.manage', 'employees.manage',
         'shifts.manage', 'users.manage', 'roles.manage', 'settings.manage',
@@ -893,6 +1284,8 @@ export const api = {
         { key: 'overview.view', group: 'Vận hành', label: 'Xem Tổng quan hệ thống' },
         { key: 'schedule.view', group: 'Vận hành', label: 'Xem Lịch làm việc toàn viện' },
         { key: 'schedule.manage', group: 'Vận hành', label: 'Xếp / chỉnh sửa Lịch trực' },
+        { key: 'schedule.approve', group: 'Vận hành', label: 'Duyệt lịch làm việc' },
+        { key: 'schedule_periods.manage', group: 'Vận hành', label: 'Mở / đóng & Quản lý kỳ xếp lịch' },
         { key: 'schedule.manage_leadership', group: 'Vận hành', label: 'Xếp lịch Ban lãnh đạo & Lịch họp' },
         { key: 'schedule.export_pdf', group: 'Vận hành', label: 'Xuất file lịch làm việc (PDF)' },
         { key: 'schedule.export_excel', group: 'Vận hành', label: 'Xuất file lịch làm việc (Excel)' },
@@ -907,7 +1300,7 @@ export const api = {
       ];
       const defaults = {
         admin: catalog.map((c) => c.key),
-        khth: ['overview.view', 'schedule.view', 'schedule.manage', 'schedule.manage_leadership', 'slots.manage', 'departments.manage', 'job_titles.manage', 'employees.manage', 'shifts.manage'],
+        khth: ['overview.view', 'schedule.view', 'schedule.manage', 'schedule.approve', 'schedule_periods.manage', 'schedule.manage_leadership', 'slots.manage', 'departments.manage', 'job_titles.manage', 'employees.manage', 'shifts.manage'],
         manager: ['overview.view', 'schedule.view', 'schedule.manage', 'slots.manage', 'departments.manage', 'employees.manage', 'shifts.manage'],
         head_nurse: ['overview.view', 'schedule.view', 'schedule.manage'],
         staff: ['overview.view', 'schedule.view'],
@@ -1025,12 +1418,23 @@ export const api = {
       fromEnd.setDate(fromEnd.getDate() + 6);
       const sources = db.assignments.filter((a) => a.work_date >= fmt(fromDate) && a.work_date <= fmt(fromEnd));
       let copied = 0;
+      let skipped = 0;
       sources.forEach((row) => {
         const src = new Date(`${row.work_date}T00:00:00`);
         const offset = Math.round((src - fromDate) / 86400000);
         const target = new Date(toDate);
         target.setDate(target.getDate() + offset);
         const targetStr = fmt(target);
+        const existingTarget = db.assignments.find(
+          (a) =>
+            a.work_date === targetStr &&
+            a.schedule_slot_id === row.schedule_slot_id &&
+            a.slot_index === row.slot_index
+        );
+        if (existingTarget && ['pending', 'approved'].includes(existingTarget.approval_status)) {
+          skipped += 1;
+          return;
+        }
         db.assignments = db.assignments.filter(
           (a) =>
             !(
@@ -1046,11 +1450,17 @@ export const api = {
           slot_index: row.slot_index,
           employee_id: row.employee_id,
           note: row.note,
+          approval_status: 'draft',
+          submitted_by: null,
+          submitted_at: null,
+          approved_by: null,
+          approved_at: null,
+          reject_reason: null,
         });
         copied += 1;
       });
       saveDemoDb(db);
-      return { copied };
+      return { copied, skipped };
     }
     return request('/schedule/copy-week', { method: 'POST', body: JSON.stringify({ from_start, to_start }) });
   },

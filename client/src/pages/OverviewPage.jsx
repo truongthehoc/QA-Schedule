@@ -41,7 +41,7 @@ export default function OverviewPage({ settings, onNavigate }) {
     let active = true;
     Promise.all([
       api.listScheduleSlots().catch(() => []),
-      api.listAssignments(monthStart, monthEnd).catch(() => []),
+      api.listAssignments(monthStart, monthEnd, { approvedOnly: true }).catch(() => []),
     ])
       .then(([slotRows, assignRows]) => {
         if (!active) return;

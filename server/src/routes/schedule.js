@@ -2,6 +2,7 @@ import { Router } from 'express';
 import pool from '../db.js';
 import { getDescendantDepartmentIds, requireAuth } from '../middleware/auth.js';
 import { getLeadershipAllowedDepartmentIds, getPermissionsForRole } from './permissions.js';
+import { getActiveSchedulePeriod } from './schedulePeriods.js';
 
 const router = Router();
 
@@ -24,6 +25,7 @@ async function getUserScheduleScope(reqUser) {
     return {
       isAdmin: true,
       canManageSchedule: true,
+      canApproveSchedule: true,
       canManageSlots: true,
       canManageLeadership: true,
       userDeptId: null,
@@ -60,6 +62,7 @@ async function getUserScheduleScope(reqUser) {
   return {
     isAdmin: false,
     canManageSchedule: permSet.has('schedule.manage') || canManageLeadership,
+    canApproveSchedule: permSet.has('schedule.approve'),
     canManageSlots: permSet.has('slots.manage'),
     canManageLeadership,
     userDeptId,
@@ -192,6 +195,12 @@ async function ensureScheduleTables() {
       slot_index INT UNSIGNED NOT NULL DEFAULT 1,
       employee_id INT UNSIGNED NULL,
       note VARCHAR(255) NULL,
+      approval_status ENUM('draft', 'pending', 'approved', 'rejected') NOT NULL DEFAULT 'draft',
+      submitted_by INT UNSIGNED NULL,
+      submitted_at TIMESTAMP NULL,
+      approved_by INT UNSIGNED NULL,
+      approved_at TIMESTAMP NULL,
+      reject_reason VARCHAR(255) NULL,
       updated_by INT UNSIGNED NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -199,6 +208,7 @@ async function ensureScheduleTables() {
       UNIQUE KEY uk_assignment_cell (work_date, schedule_slot_id, slot_index),
       KEY idx_assignments_date (work_date),
       KEY idx_assignments_emp (employee_id),
+      KEY idx_assignments_status (approval_status),
       CONSTRAINT fk_assign_slot FOREIGN KEY (schedule_slot_id) REFERENCES schedule_slots (id) ON DELETE RESTRICT ON UPDATE CASCADE,
       CONSTRAINT fk_assign_emp FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE RESTRICT ON UPDATE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
@@ -208,6 +218,27 @@ async function ensureScheduleTables() {
   const assignColMap = new Map(assignCols.map((c) => [c.Field, c]));
   if (assignColMap.get('employee_id')?.Null === 'NO') {
     await pool.query(`ALTER TABLE assignments MODIFY COLUMN employee_id INT UNSIGNED NULL`);
+  }
+  if (!assignColMap.has('approval_status')) {
+    // Existing assignments before approval workflow stay visible as approved
+    await pool.query(
+      `ALTER TABLE assignments ADD COLUMN approval_status ENUM('draft', 'pending', 'approved', 'rejected') NOT NULL DEFAULT 'approved' AFTER note`
+    );
+  }
+  if (!assignColMap.has('submitted_by')) {
+    await pool.query(`ALTER TABLE assignments ADD COLUMN submitted_by INT UNSIGNED NULL AFTER approval_status`);
+  }
+  if (!assignColMap.has('submitted_at')) {
+    await pool.query(`ALTER TABLE assignments ADD COLUMN submitted_at TIMESTAMP NULL AFTER submitted_by`);
+  }
+  if (!assignColMap.has('approved_by')) {
+    await pool.query(`ALTER TABLE assignments ADD COLUMN approved_by INT UNSIGNED NULL AFTER submitted_at`);
+  }
+  if (!assignColMap.has('approved_at')) {
+    await pool.query(`ALTER TABLE assignments ADD COLUMN approved_at TIMESTAMP NULL AFTER approved_by`);
+  }
+  if (!assignColMap.has('reject_reason')) {
+    await pool.query(`ALTER TABLE assignments ADD COLUMN reject_reason VARCHAR(255) NULL AFTER approved_at`);
   }
 
   // Seed default Thuận Mỹ schedule slots if empty
@@ -531,25 +562,53 @@ router.delete('/slots/:id', requireAuth, async (req, res) => {
 router.get('/assignments', requireAuth, async (req, res) => {
   try {
     await ensureScheduleTables();
-    const { start, end } = req.query;
+    const { start, end, approved_only } = req.query;
     if (!start || !end) {
       return res.status(400).json({ message: 'Thiếu khoảng ngày start/end.' });
     }
+    const wantApprovedOnly = approved_only === '1' || approved_only === 'true';
+    const scope = await getUserScheduleScope(req.user);
+
     const [rows] = await pool.query(
       `SELECT a.id, DATE_FORMAT(a.work_date, '%Y-%m-%d') AS work_date,
               a.schedule_slot_id, a.slot_index, a.employee_id, a.note,
+              a.approval_status, a.submitted_by, a.submitted_at,
+              a.approved_by, a.approved_at, a.reject_reason,
+              sl.department_id AS slot_department_id,
+              sub_u.full_name AS submitted_by_name,
+              app_u.full_name AS approved_by_name,
               e.full_name AS employee_name, e.code AS employee_code,
               e.phone AS employee_phone, e.email AS employee_email,
               d.name AS employee_department_name,
               jt.code AS job_title_code, jt.name AS job_title_name, jt.color AS job_title_color
        FROM assignments a
+       JOIN schedule_slots sl ON sl.id = a.schedule_slot_id
        LEFT JOIN employees e ON e.id = a.employee_id
        LEFT JOIN job_titles jt ON jt.id = e.job_title_id
        LEFT JOIN departments d ON d.id = e.primary_department_id
-       WHERE a.work_date BETWEEN ? AND ?`,
+       LEFT JOIN users sub_u ON sub_u.id = a.submitted_by
+       LEFT JOIN users app_u ON app_u.id = a.approved_by
+       WHERE a.work_date BETWEEN ? AND ?
+       ${wantApprovedOnly ? "AND a.approval_status = 'approved'" : ''}`,
       [start, end]
     );
-    return res.json(rows);
+
+    if (wantApprovedOnly || scope.isAdmin || scope.canApproveSchedule) {
+      return res.json(rows);
+    }
+
+    if (!scope.canManageSchedule) {
+      return res.json(rows.filter((r) => r.approval_status === 'approved'));
+    }
+
+    // Department managers see all statuses for their allowed departments, only approved elsewhere
+    return res.json(
+      rows.filter(
+        (r) =>
+          r.approval_status === 'approved' ||
+          checkDepartmentWritePermission(scope, r.slot_department_id).allowed
+      )
+    );
   } catch (err) {
     console.error('GET /schedule/assignments error:', err);
     return res.status(500).json({ message: 'Không tải được dữ liệu phân ca.' });
@@ -576,6 +635,22 @@ router.put('/assignments', requireAuth, async (req, res) => {
     const cleanNote = typeof note === 'string' ? note.trim() : '';
     const empId = employee_id ? Number(employee_id) : null;
 
+    const [existingRows] = await pool.query(
+      'SELECT id, approval_status FROM assignments WHERE work_date = ? AND schedule_slot_id = ? AND slot_index = ? LIMIT 1',
+      [work_date, Number(schedule_slot_id), idx]
+    );
+    const existingStatus = existingRows[0]?.approval_status;
+    if (existingStatus === 'pending') {
+      return res.status(409).json({
+        message: 'Lịch đang chờ duyệt (đã gửi duyệt) nên không thể chỉnh sửa hoặc xóa.',
+      });
+    }
+    if (existingStatus === 'approved') {
+      return res.status(409).json({
+        message: 'Lịch đã được duyệt nên không thể chỉnh sửa hoặc xóa.',
+      });
+    }
+
     if (!empId && !cleanNote) {
       await pool.query(
         'DELETE FROM assignments WHERE work_date = ? AND schedule_slot_id = ? AND slot_index = ?',
@@ -585,12 +660,24 @@ router.put('/assignments', requireAuth, async (req, res) => {
     }
 
     await pool.query(
-      `INSERT INTO assignments (work_date, schedule_slot_id, slot_index, employee_id, note, updated_by)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE employee_id = VALUES(employee_id), note = VALUES(note), updated_by = VALUES(updated_by)`,
+      `INSERT INTO assignments (
+         work_date, schedule_slot_id, slot_index, employee_id, note,
+         approval_status, submitted_by, submitted_at, approved_by, approved_at, reject_reason, updated_by
+       )
+       VALUES (?, ?, ?, ?, ?, 'draft', NULL, NULL, NULL, NULL, NULL, ?)
+       ON DUPLICATE KEY UPDATE
+         employee_id = VALUES(employee_id),
+         note = VALUES(note),
+         approval_status = 'draft',
+         submitted_by = NULL,
+         submitted_at = NULL,
+         approved_by = NULL,
+         approved_at = NULL,
+         reject_reason = NULL,
+         updated_by = VALUES(updated_by)`,
       [work_date, Number(schedule_slot_id), idx, empId, cleanNote || null, req.user.id]
     );
-    return res.json({ ok: true });
+    return res.json({ ok: true, approval_status: 'draft' });
   } catch (err) {
     console.error('PUT /schedule/assignments error:', err);
     return res.status(500).json({ message: 'Không lưu được phân ca.' });
@@ -630,6 +717,7 @@ router.post('/copy-week', requireAuth, async (req, res) => {
     }
 
     let copied = 0;
+    let skipped = 0;
     for (const row of allowedRows) {
       const src = new Date(`${row.work_date}T00:00:00`);
       const offsetDays = Math.round((src - fromDate) / 86400000);
@@ -637,19 +725,327 @@ router.post('/copy-week', requireAuth, async (req, res) => {
       target.setDate(target.getDate() + offsetDays);
       const targetStr = fmt(target);
 
+      const [existingTarget] = await pool.query(
+        'SELECT approval_status FROM assignments WHERE work_date = ? AND schedule_slot_id = ? AND slot_index = ? LIMIT 1',
+        [targetStr, row.schedule_slot_id, row.slot_index]
+      );
+      if (existingTarget[0] && ['pending', 'approved'].includes(existingTarget[0].approval_status)) {
+        skipped += 1;
+        continue;
+      }
+
       await pool.query(
-        `INSERT INTO assignments (work_date, schedule_slot_id, slot_index, employee_id, note, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE employee_id = VALUES(employee_id), note = VALUES(note), updated_by = VALUES(updated_by)`,
+        `INSERT INTO assignments (
+           work_date, schedule_slot_id, slot_index, employee_id, note,
+           approval_status, submitted_by, submitted_at, approved_by, approved_at, reject_reason, updated_by
+         )
+         VALUES (?, ?, ?, ?, ?, 'draft', NULL, NULL, NULL, NULL, NULL, ?)
+         ON DUPLICATE KEY UPDATE
+           employee_id = VALUES(employee_id),
+           note = VALUES(note),
+           approval_status = 'draft',
+           submitted_by = NULL,
+           submitted_at = NULL,
+           approved_by = NULL,
+           approved_at = NULL,
+           reject_reason = NULL,
+           updated_by = VALUES(updated_by)`,
         [targetStr, row.schedule_slot_id, row.slot_index, row.employee_id, row.note, req.user.id]
       );
       copied += 1;
     }
 
-    return res.json({ copied });
+    return res.json({ copied, skipped });
   } catch (err) {
     console.error('POST /schedule/copy-week error:', err);
     return res.status(500).json({ message: 'Không thể sao chép lịch tuần.' });
+  }
+});
+
+// Approval workflow
+function getRootDeptIdFromMap(deptId, deptById) {
+  let current = deptById.get(Number(deptId));
+  const visited = new Set();
+  while (current && current.parent_id && !visited.has(current.id)) {
+    visited.add(current.id);
+    const parent = deptById.get(Number(current.parent_id));
+    if (!parent) break;
+    current = parent;
+  }
+  return current ? Number(current.id) : Number(deptId);
+}
+
+router.get('/approvals', requireAuth, async (req, res) => {
+  try {
+    await ensureScheduleTables();
+    const scope = await getUserScheduleScope(req.user);
+    if (!scope.isAdmin && !scope.canApproveSchedule) {
+      return res.status(403).json({ message: 'Bạn chưa được cấp quyền duyệt lịch làm việc.' });
+    }
+
+    const { start, end } = req.query;
+    const params = [];
+    let dateFilter = '';
+    if (start && end) {
+      dateFilter = 'AND a.work_date BETWEEN ? AND ?';
+      params.push(start, end);
+    }
+
+    const [[depts], [rows]] = await Promise.all([
+      pool.query('SELECT id, code, name, parent_id FROM departments'),
+      pool.query(
+        `SELECT a.id, DATE_FORMAT(a.work_date, '%Y-%m-%d') AS work_date,
+                a.schedule_slot_id, a.slot_index, a.employee_id, a.note,
+                a.approval_status, a.submitted_by, a.submitted_at, a.reject_reason,
+                sl.department_id, sl.duty_name, sl.slot_kind,
+                d.name AS department_name,
+                sh.start_time, sh.end_time, sh.name AS shift_name,
+                e.full_name AS employee_name, e.code AS employee_code,
+                jt.code AS job_title_code, jt.color AS job_title_color,
+                sub_u.full_name AS submitted_by_name
+         FROM assignments a
+         JOIN schedule_slots sl ON sl.id = a.schedule_slot_id
+         JOIN departments d ON d.id = sl.department_id
+         JOIN shifts sh ON sh.id = sl.shift_id
+         LEFT JOIN employees e ON e.id = a.employee_id
+         LEFT JOIN job_titles jt ON jt.id = e.job_title_id
+         LEFT JOIN users sub_u ON sub_u.id = a.submitted_by
+         WHERE a.approval_status = 'pending' ${dateFilter}
+         ORDER BY a.work_date ASC, sl.sort_order ASC, a.slot_index ASC`,
+        params
+      ),
+    ]);
+
+    const deptById = new Map(depts.map((d) => [Number(d.id), d]));
+    const groups = new Map();
+    for (const row of rows) {
+      const rootId = getRootDeptIdFromMap(row.department_id, deptById);
+      const rootDept = deptById.get(rootId);
+      if (!groups.has(rootId)) {
+        groups.set(rootId, {
+          root_department_id: rootId,
+          root_department_name: rootDept?.name || row.department_name,
+          count: 0,
+          min_date: row.work_date,
+          max_date: row.work_date,
+          submitted_by_names: new Set(),
+          latest_submitted_at: row.submitted_at,
+          items: [],
+        });
+      }
+      const g = groups.get(rootId);
+      g.count += 1;
+      if (row.work_date < g.min_date) g.min_date = row.work_date;
+      if (row.work_date > g.max_date) g.max_date = row.work_date;
+      if (row.submitted_by_name) g.submitted_by_names.add(row.submitted_by_name);
+      if (row.submitted_at && (!g.latest_submitted_at || new Date(row.submitted_at) > new Date(g.latest_submitted_at))) {
+        g.latest_submitted_at = row.submitted_at;
+      }
+      g.items.push(row);
+    }
+
+    const result = Array.from(groups.values()).map((g) => ({
+      root_department_id: g.root_department_id,
+      root_department_name: g.root_department_name,
+      count: g.count,
+      min_date: g.min_date,
+      max_date: g.max_date,
+      submitted_by_name: Array.from(g.submitted_by_names).join(', ') || '—',
+      submitted_at: g.latest_submitted_at,
+      items: g.items,
+    }));
+
+    return res.json(result);
+  } catch (err) {
+    console.error('GET /schedule/approvals error:', err);
+    return res.status(500).json({ message: 'Không tải được danh sách lịch chờ duyệt.' });
+  }
+});
+
+router.post('/submit', requireAuth, async (req, res) => {
+  try {
+    await ensureScheduleTables();
+    const { start, end, department_id = null } = req.body || {};
+    if (!start || !end) {
+      return res.status(400).json({ message: 'Thiếu khoảng ngày start/end.' });
+    }
+
+    const activePeriod = await getActiveSchedulePeriod();
+    if (!activePeriod) {
+      return res.status(403).json({
+        message: 'Hiện không có kỳ xếp lịch nào đang mở. Bạn chỉ có thể xếp và lưu lịch nháp.',
+      });
+    }
+
+    const scope = await getUserScheduleScope(req.user);
+    const [depts] = await pool.query('SELECT id, code, name, parent_id FROM departments');
+    const deptById = new Map(depts.map((d) => [Number(d.id), d]));
+    const filterRootId = department_id ? Number(department_id) : null;
+
+    const minDays = Number(activePeriod.min_scheduled_days) || 0;
+    if (minDays > 0) {
+      const [periodAssigns] = await pool.query(
+        `SELECT DISTINCT DATE_FORMAT(a.work_date, '%Y-%m-%d') AS work_date, sl.department_id
+         FROM assignments a
+         JOIN schedule_slots sl ON sl.id = a.schedule_slot_id
+         WHERE a.work_date BETWEEN ? AND ?`,
+        [activePeriod.start_date, activePeriod.end_date]
+      );
+      const distinctDates = new Set();
+      periodAssigns.forEach((row) => {
+        if (filterRootId && getRootDeptIdFromMap(row.department_id, deptById) !== filterRootId) {
+          return;
+        }
+        if (checkDepartmentWritePermission(scope, row.department_id).allowed) {
+          distinctDates.add(row.work_date);
+        }
+      });
+      if (distinctDates.size < minDays) {
+        return res.status(400).json({
+          message: `Cần xếp lịch tối thiểu ${minDays} ngày trong kỳ "${activePeriod.name}" (hiện đã xếp ${distinctDates.size}/${minDays} ngày) mới có thể gửi duyệt.`,
+        });
+      }
+    }
+
+    const [candidates] = await pool.query(
+      `SELECT a.id, sl.department_id
+       FROM assignments a
+       JOIN schedule_slots sl ON sl.id = a.schedule_slot_id
+       WHERE a.work_date BETWEEN ? AND ?
+         AND a.approval_status IN ('draft', 'rejected')`,
+      [start, end]
+    );
+
+    const eligibleIds = candidates
+      .filter((row) => {
+        if (filterRootId && getRootDeptIdFromMap(row.department_id, deptById) !== filterRootId) {
+          return false;
+        }
+        return checkDepartmentWritePermission(scope, row.department_id).allowed;
+      })
+      .map((r) => r.id);
+
+    if (eligibleIds.length === 0) {
+      return res.json({ updated: 0 });
+    }
+
+    await pool.query(
+      `UPDATE assignments
+       SET approval_status = 'pending',
+           submitted_by = ?,
+           submitted_at = NOW(),
+           reject_reason = NULL
+       WHERE id IN (${eligibleIds.map(() => '?').join(',')})`,
+      [req.user.id, ...eligibleIds]
+    );
+
+    return res.json({ updated: eligibleIds.length });
+  } catch (err) {
+    console.error('POST /schedule/submit error:', err);
+    return res.status(500).json({ message: 'Không thể gửi duyệt lịch làm việc.' });
+  }
+});
+
+router.post('/approve', requireAuth, async (req, res) => {
+  try {
+    await ensureScheduleTables();
+    const scope = await getUserScheduleScope(req.user);
+    if (!scope.isAdmin && !scope.canApproveSchedule) {
+      return res.status(403).json({ message: 'Bạn chưa được cấp quyền duyệt lịch làm việc.' });
+    }
+
+    const { start, end, department_id = null } = req.body || {};
+    if (!start || !end) {
+      return res.status(400).json({ message: 'Thiếu khoảng ngày start/end.' });
+    }
+
+    const [depts] = await pool.query('SELECT id, code, name, parent_id FROM departments');
+    const deptById = new Map(depts.map((d) => [Number(d.id), d]));
+    const filterRootId = department_id ? Number(department_id) : null;
+
+    const [candidates] = await pool.query(
+      `SELECT a.id, sl.department_id
+       FROM assignments a
+       JOIN schedule_slots sl ON sl.id = a.schedule_slot_id
+       WHERE a.work_date BETWEEN ? AND ?
+         AND a.approval_status = 'pending'`,
+      [start, end]
+    );
+
+    const eligibleIds = candidates
+      .filter((row) => !filterRootId || getRootDeptIdFromMap(row.department_id, deptById) === filterRootId)
+      .map((r) => r.id);
+
+    if (eligibleIds.length === 0) {
+      return res.json({ updated: 0 });
+    }
+
+    await pool.query(
+      `UPDATE assignments
+       SET approval_status = 'approved',
+           approved_by = ?,
+           approved_at = NOW(),
+           reject_reason = NULL
+       WHERE id IN (${eligibleIds.map(() => '?').join(',')})`,
+      [req.user.id, ...eligibleIds]
+    );
+
+    return res.json({ updated: eligibleIds.length });
+  } catch (err) {
+    console.error('POST /schedule/approve error:', err);
+    return res.status(500).json({ message: 'Không thể duyệt lịch làm việc.' });
+  }
+});
+
+router.post('/reject', requireAuth, async (req, res) => {
+  try {
+    await ensureScheduleTables();
+    const scope = await getUserScheduleScope(req.user);
+    if (!scope.isAdmin && !scope.canApproveSchedule) {
+      return res.status(403).json({ message: 'Bạn chưa được cấp quyền từ chối duyệt lịch làm việc.' });
+    }
+
+    const { start, end, department_id = null, reason = '' } = req.body || {};
+    if (!start || !end) {
+      return res.status(400).json({ message: 'Thiếu khoảng ngày start/end.' });
+    }
+
+    const [depts] = await pool.query('SELECT id, code, name, parent_id FROM departments');
+    const deptById = new Map(depts.map((d) => [Number(d.id), d]));
+    const filterRootId = department_id ? Number(department_id) : null;
+
+    const [candidates] = await pool.query(
+      `SELECT a.id, sl.department_id
+       FROM assignments a
+       JOIN schedule_slots sl ON sl.id = a.schedule_slot_id
+       WHERE a.work_date BETWEEN ? AND ?
+         AND a.approval_status = 'pending'`,
+      [start, end]
+    );
+
+    const eligibleIds = candidates
+      .filter((row) => !filterRootId || getRootDeptIdFromMap(row.department_id, deptById) === filterRootId)
+      .map((r) => r.id);
+
+    if (eligibleIds.length === 0) {
+      return res.json({ updated: 0 });
+    }
+
+    const cleanReason = String(reason || '').trim().slice(0, 250) || null;
+    await pool.query(
+      `UPDATE assignments
+       SET approval_status = 'rejected',
+           approved_by = ?,
+           approved_at = NOW(),
+           reject_reason = ?
+       WHERE id IN (${eligibleIds.map(() => '?').join(',')})`,
+      [req.user.id, cleanReason, ...eligibleIds]
+    );
+
+    return res.json({ updated: eligibleIds.length });
+  } catch (err) {
+    console.error('POST /schedule/reject error:', err);
+    return res.status(500).json({ message: 'Không thể từ chối duyệt lịch làm việc.' });
   }
 });
 

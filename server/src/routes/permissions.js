@@ -16,6 +16,8 @@ export const PERMISSION_CATALOG = [
   { key: 'overview.view', group: 'Vận hành', label: 'Xem Tổng quan hệ thống' },
   { key: 'schedule.view', group: 'Vận hành', label: 'Xem Lịch làm việc toàn viện' },
   { key: 'schedule.manage', group: 'Vận hành', label: 'Xếp / chỉnh sửa Lịch trực' },
+  { key: 'schedule.approve', group: 'Vận hành', label: 'Duyệt lịch làm việc' },
+  { key: 'schedule_periods.manage', group: 'Vận hành', label: 'Mở / đóng & Quản lý kỳ xếp lịch' },
   { key: 'schedule.manage_leadership', group: 'Vận hành', label: 'Xếp lịch Ban lãnh đạo & Lịch họp' },
   { key: 'schedule.export_pdf', group: 'Vận hành', label: 'Xuất file lịch làm việc (PDF)' },
   { key: 'schedule.export_excel', group: 'Vận hành', label: 'Xuất file lịch làm việc (Excel)' },
@@ -31,7 +33,7 @@ export const PERMISSION_CATALOG = [
 
 export const DEFAULT_ROLE_PERMISSIONS = {
   admin: PERMISSION_CATALOG.map((p) => p.key),
-  khth: ['overview.view', 'schedule.view', 'schedule.manage', 'schedule.manage_leadership', 'slots.manage', 'departments.manage', 'job_titles.manage', 'employees.manage', 'shifts.manage'],
+  khth: ['overview.view', 'schedule.view', 'schedule.manage', 'schedule.approve', 'schedule_periods.manage', 'schedule.manage_leadership', 'slots.manage', 'departments.manage', 'job_titles.manage', 'employees.manage', 'shifts.manage'],
   manager: ['overview.view', 'schedule.view', 'schedule.manage', 'slots.manage', 'departments.manage', 'employees.manage', 'shifts.manage'],
   head_nurse: ['overview.view', 'schedule.view', 'schedule.manage'],
   staff: ['overview.view', 'schedule.view'],

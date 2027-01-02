@@ -203,7 +203,7 @@ export default function PublicSchedulePage({ permissions = [], jobTitles, settin
     const endKey = dateList[dateList.length - 1].key;
     const [slotRows, assignRows] = await Promise.all([
       api.listScheduleSlots(),
-      api.listAssignments(startKey, endKey),
+      api.listAssignments(startKey, endKey, { approvedOnly: true }),
     ]);
     setSlots(slotRows);
     setAssignments(assignRows);
@@ -395,7 +395,7 @@ export default function PublicSchedulePage({ permissions = [], jobTitles, settin
         <div>
           <h1 className="page-title">Lịch làm việc</h1>
           <p className="page-desc">
-            Lịch làm việc &amp; trực toàn viện công khai (chế độ chỉ xem dành cho tất cả người dùng).
+            Lịch làm việc &amp; trực toàn viện đã được duyệt (chế độ chỉ xem dành cho tất cả người dùng).
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

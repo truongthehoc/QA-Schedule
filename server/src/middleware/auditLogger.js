@@ -33,6 +33,7 @@ const RESOURCE_LABELS = {
   employees: 'Nhân viên',
   shifts: 'Ca làm việc',
   schedule: 'Lịch làm việc',
+  'schedule-periods': 'Kỳ xếp lịch',
   users: 'Người dùng',
   permissions: 'Phân quyền',
   settings: 'Cấu hình / Cài đặt',
@@ -45,6 +46,14 @@ function inferAction(method, urlPath) {
   if (urlPath.includes('/auth/register')) return 'REGISTER';
   if (urlPath.includes('/import')) return 'IMPORT';
   if (urlPath.includes('/copy-week')) return 'COPY';
+  if (urlPath.includes('/schedule/submit')) return 'SUBMIT';
+  if (urlPath.includes('/schedule/approve')) return 'APPROVE';
+  if (urlPath.includes('/schedule/reject')) return 'REJECT';
+  if (urlPath.includes('/schedule-periods') && urlPath.includes('/open')) return 'OPEN_PERIOD';
+  if (urlPath.includes('/schedule-periods') && urlPath.includes('/close')) return 'CLOSE_PERIOD';
+  if (urlPath.includes('/edit-requests') && urlPath.includes('/approve')) return 'APPROVE_EDIT';
+  if (urlPath.includes('/edit-requests') && urlPath.includes('/reject')) return 'REJECT_EDIT';
+  if (urlPath.includes('/edit-requests')) return 'REQUEST_EDIT';
   if (urlPath.includes('/backup/restore')) return 'RESTORE';
   if (urlPath.includes('/backup/create')) return 'BACKUP';
   if (method === 'POST') return 'CREATE';
@@ -64,6 +73,14 @@ function buildDescription(action, resource, urlPath, body) {
   if (action === 'REGISTER') return `Tự đăng ký tài khoản (${body?.username || ''})`;
   if (action === 'IMPORT') return `Import Excel vào ${resLabel}`;
   if (action === 'COPY') return `Sao chép lịch tuần trước sang tuần mới`;
+  if (action === 'SUBMIT') return `Gửi duyệt lịch làm việc (${body?.start || ''} → ${body?.end || ''})`;
+  if (action === 'APPROVE') return `Duyệt lịch làm việc (${body?.start || ''} → ${body?.end || ''})`;
+  if (action === 'REJECT') return `Từ chối duyệt lịch làm việc (${body?.start || ''} → ${body?.end || ''})`;
+  if (action === 'OPEN_PERIOD') return `Mở kỳ xếp lịch`;
+  if (action === 'CLOSE_PERIOD') return `Đóng kỳ xếp lịch`;
+  if (action === 'REQUEST_EDIT') return `Gửi yêu cầu chỉnh sửa lịch đã duyệt`;
+  if (action === 'APPROVE_EDIT') return `Chấp nhận yêu cầu chỉnh sửa lịch`;
+  if (action === 'REJECT_EDIT') return `Từ chối yêu cầu chỉnh sửa lịch`;
   if (action === 'BACKUP') return `Tạo bản sao lưu hệ thống`;
   if (action === 'RESTORE') return `Khôi phục hệ thống từ bản sao lưu`;
   if (urlPath.includes('/auth/profile')) return `Cập nhật thông tin tài khoản cá nhân`;

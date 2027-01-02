@@ -3,18 +3,25 @@ import {
   AlertTriangle,
   Building2,
   CalendarDays,
+  CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  Clock,
   Copy,
   FileText,
   ListChecks,
+  Lock,
   Mail,
   Pencil,
   Phone,
   Plus,
   Search,
+  Send,
   Trash2,
   UserMinus,
+  XCircle,
 } from 'lucide-react';
 import Modal from '../components/Modal.jsx';
 import Pagination from '../components/Pagination.jsx';
@@ -278,9 +285,27 @@ export default function SchedulePage({
   onNotifyEvent,
   askConfirm,
 }) {
-  const [tab, setTab] = useState('grid'); // 'grid' | 'slots'
+  const canManage =
+    user?.role === 'admin' ||
+    (Array.isArray(permissions) &&
+      (permissions.includes('schedule.manage') || permissions.includes('schedule.manage_leadership')));
+  const canApprove =
+    user?.role === 'admin' || (Array.isArray(permissions) && permissions.includes('schedule.approve'));
+
+  const [tab, setTab] = useState(() => (!canManage && canApprove ? 'approvals' : 'grid')); // 'grid' | 'approvals' | 'slots'
   const [slots, setSlots] = useState([]);
   const [assignments, setAssignments] = useState([]);
+  const [pendingGroups, setPendingGroups] = useState([]);
+  const [activePeriod, setActivePeriod] = useState(null);
+  const [latestPeriod, setLatestPeriod] = useState(null);
+  const [editRequests, setEditRequests] = useState([]);
+  const [editReqModal, setEditReqModal] = useState(null); // null or { work_date, schedule_slot_id, slot_index, assignment_id, duty_name, employee_name, department_id }
+  const [editReqReason, setEditReqReason] = useState('');
+  const [editReqBusy, setEditReqBusy] = useState(false);
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [rejectModal, setRejectModal] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [expandedApprovalDeptId, setExpandedApprovalDeptId] = useState(null);
   const [loading, setLoading] = useState(true);
 
   // Matrix controls (default to current month)
@@ -373,14 +398,21 @@ export default function SchedulePage({
     if (!dateList.length) return;
     const startKey = dateList[0].key;
     const endKey = dateList[dateList.length - 1].key;
-    const [slotRows, assignRows] = await Promise.all([
+    const [slotRows, assignRows, pendingRows, periodInfo, editReqRows] = await Promise.all([
       api.listScheduleSlots(),
       api.listAssignments(startKey, endKey),
+      canApprove ? api.listPendingApprovals({ start: startKey, end: endKey }).catch(() => []) : Promise.resolve([]),
+      api.getActiveSchedulePeriod().catch(() => ({ activePeriod: null, latestPeriod: null })),
+      api.listEditRequests().catch(() => []),
     ]);
     setSlots(slotRows);
     setAssignments(assignRows);
+    setPendingGroups(Array.isArray(pendingRows) ? pendingRows : []);
+    setActivePeriod(periodInfo?.activePeriod || null);
+    setLatestPeriod(periodInfo?.latestPeriod || null);
+    setEditRequests(Array.isArray(editReqRows) ? editReqRows : []);
     setLoading(false);
-  }, [dateList]);
+  }, [dateList, canApprove]);
 
   useEffect(() => {
     loadSlotsAndAssignments().catch((err) => {
@@ -574,9 +606,26 @@ export default function SchedulePage({
       notify(blockReason, 'error');
       return;
     }
+    const existing = assignmentMap.get(`${dateKey}|${slot.id}|${slotIndex}`);
+    if (existing?.approval_status === 'pending') {
+      notify('Lịch đang chờ duyệt (đã gửi duyệt) nên không thể chỉnh sửa.', 'error');
+      return;
+    }
+    if (existing?.approval_status === 'approved') {
+      setEditReqReason('');
+      setEditReqModal({
+        assignment_id: existing.id || null,
+        work_date: dateKey,
+        schedule_slot_id: slot.id,
+        slot_index: slotIndex,
+        department_id: slot.department_id,
+        duty_name: slot.duty_name,
+        employee_name: existing.employee_name || existing.note || '',
+      });
+      return;
+    }
     setActiveCell({ dateKey, slot, slotIndex });
     setPickerSearch('');
-    const existing = assignmentMap.get(`${dateKey}|${slot.id}|${slotIndex}`);
     if (slot.slot_kind === 'note') {
       setNoteText(existing?.note || '');
       return;
@@ -668,17 +717,241 @@ export default function SchedulePage({
     try {
       const res = await api.copyScheduleWeek(fromKey, toKey);
       if (res.copied > 0) {
-        notify(`Đã sao chép ${res.copied} lượt phân ca từ tuần trước.`);
+        const skipNote = res.skipped > 0 ? ` (bỏ qua ${res.skipped} ô đang chờ duyệt / đã duyệt)` : '';
+        notify(`Đã sao chép ${res.copied} lượt phân ca từ tuần trước${skipNote}.`);
         onNotifyEvent?.(
           'Sao chép lịch tuần trước',
-          `Đã sao chép ${res.copied} lượt phân ca sang tuần bắt đầu ${formatDateVN(toKey)}.`
+          `Đã sao chép ${res.copied} lượt phân ca sang tuần bắt đầu ${formatDateVN(toKey)}${skipNote}.`
         );
         await loadSlotsAndAssignments();
+      } else if (res.skipped > 0) {
+        notify(`Không có ô nào được sao chép vì ${res.skipped} ô đích đang chờ duyệt hoặc đã duyệt.`, 'error');
       } else {
         notify('Tuần trước chưa có dữ liệu phân ca để sao chép.', 'error');
       }
     } catch (err) {
       notify(err.message, 'error');
+    }
+  }
+
+  const approvalStats = useMemo(() => {
+    let draft = 0;
+    let pending = 0;
+    let approved = 0;
+    let rejected = 0;
+    matrixRows.forEach(({ slot, slotIndex }) => {
+      dateList.forEach((d) => {
+        const assign = assignmentMap.get(`${d.key}|${slot.id}|${slotIndex}`);
+        if (!assign) return;
+        const st = assign.approval_status || 'approved';
+        if (st === 'draft') draft += 1;
+        else if (st === 'pending') pending += 1;
+        else if (st === 'rejected') rejected += 1;
+        else approved += 1;
+      });
+    });
+    return { draft, pending, approved, rejected, submittable: draft + rejected };
+  }, [matrixRows, dateList, assignmentMap]);
+
+  const totalPendingCount = useMemo(
+    () => pendingGroups.reduce((sum, g) => sum + Number(g.count || 0), 0),
+    [pendingGroups]
+  );
+
+  const pendingEditRequests = useMemo(
+    () => editRequests.filter((r) => r.status === 'pending'),
+    [editRequests]
+  );
+
+  const scheduledDaysInPeriod = useMemo(() => {
+    const startKey = activePeriod?.start_date || dateList[0]?.key || '';
+    const endKey = activePeriod?.end_date || dateList[dateList.length - 1]?.key || '';
+    if (!startKey || !endKey) return 0;
+    const distinct = new Set();
+    const visibleSlotIds = new Set(
+      visibleSlots
+        .filter((s) => !filterRootDept || String(getRootDeptId(s)) === String(filterRootDept))
+        .map((s) => s.id)
+    );
+    assignments.forEach((a) => {
+      if (!visibleSlotIds.has(a.schedule_slot_id)) return;
+      if (a.work_date >= startKey && a.work_date <= endKey) {
+        distinct.add(a.work_date);
+      }
+    });
+    return distinct.size;
+  }, [activePeriod, dateList, visibleSlots, filterRootDept, assignments]);
+
+  const minDaysRequired = Number(activePeriod?.min_scheduled_days) || 0;
+  const isPeriodOpen = Boolean(activePeriod);
+  const meetsMinDays = minDaysRequired === 0 || scheduledDaysInPeriod >= minDaysRequired;
+  const canSubmitByPeriod = isPeriodOpen && meetsMinDays;
+
+  async function handleSubmitEditRequest(e) {
+    e.preventDefault();
+    if (!editReqModal) return;
+    const cleanReason = editReqReason.trim();
+    if (!cleanReason) {
+      notify('Vui lòng nhập lý do cần chỉnh sửa lịch.', 'error');
+      return;
+    }
+    setEditReqBusy(true);
+    try {
+      await api.createEditRequest({
+        period_id: activePeriod?.id || latestPeriod?.id || null,
+        department_id: editReqModal.department_id || (filterRootDept ? Number(filterRootDept) : permissionScope.userDeptId || null),
+        assignment_id: editReqModal.assignment_id || null,
+        work_date: editReqModal.work_date || null,
+        schedule_slot_id: editReqModal.schedule_slot_id || null,
+        slot_index: editReqModal.slot_index || null,
+        reason: cleanReason,
+      });
+      setEditReqModal(null);
+      setEditReqReason('');
+      await loadSlotsAndAssignments();
+      notify('Đã gửi yêu cầu chỉnh sửa lịch đến bộ phận duyệt.');
+      onNotifyEvent?.('Yêu cầu chỉnh sửa lịch', cleanReason);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setEditReqBusy(false);
+    }
+  }
+
+  async function handleApproveEditRequest(reqItem) {
+    const ok = await askConfirm(
+      `Cho phép chỉnh sửa lịch theo yêu cầu của ${reqItem.requested_by_name || 'người dùng'}?\nCác ô lịch liên quan sẽ được mở khóa về trạng thái Nháp.`,
+      { title: 'Xác nhận cho phép chỉnh sửa', confirmLabel: 'Cho phép', danger: false }
+    );
+    if (!ok) return;
+    setApprovalBusy(true);
+    try {
+      const res = await api.approveEditRequest(reqItem.id);
+      await loadSlotsAndAssignments();
+      notify(`Đã chấp nhận yêu cầu và mở khóa ${res.unlocked || 0} ô lịch.`);
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setApprovalBusy(false);
+    }
+  }
+
+  async function handleRejectEditRequest(reqItem) {
+    const ok = await askConfirm(
+      `Từ chối yêu cầu chỉnh sửa lịch của ${reqItem.requested_by_name || 'người dùng'}?`,
+      { title: 'Xác nhận từ chối', confirmLabel: 'Từ chối', danger: true }
+    );
+    if (!ok) return;
+    setApprovalBusy(true);
+    try {
+      await api.rejectEditRequest(reqItem.id);
+      await loadSlotsAndAssignments();
+      notify('Đã từ chối yêu cầu chỉnh sửa lịch.');
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setApprovalBusy(false);
+    }
+  }
+
+  async function handleSubmitSchedule() {
+    if (!dateList.length) return;
+    if (!isPeriodOpen) {
+      notify('Hiện không có kỳ xếp lịch nào đang mở. Bạn chỉ có thể lưu lịch nháp.', 'error');
+      return;
+    }
+    if (!meetsMinDays) {
+      notify(`Cần xếp lịch tối thiểu ${minDaysRequired} ngày trong kỳ (hiện mới có ${scheduledDaysInPeriod}/${minDaysRequired} ngày).`, 'error');
+      return;
+    }
+    if (approvalStats.submittable === 0) {
+      notify('Không có lịch nháp hoặc bị từ chối nào để gửi duyệt.', 'error');
+      return;
+    }
+    const startKey = dateList[0].key;
+    const endKey = dateList[dateList.length - 1].key;
+    const scopeLabel = filterRootDept
+      ? rootDepartments.find((rd) => String(rd.id) === String(filterRootDept))?.name || 'chuyên khoa đang lọc'
+      : 'phạm vi khoa/phòng của bạn';
+    const ok = await askConfirm(
+      `Gửi duyệt ${approvalStats.submittable} lượt phân ca (${scopeLabel}) từ ${formatDateVN(startKey)} đến ${formatDateVN(endKey)}?\nSau khi gửi, KHTH / nhóm có quyền duyệt sẽ xem xét trước khi hiển thị lên lịch làm việc chung.`,
+      { title: 'Xác nhận gửi duyệt lịch', confirmLabel: 'Gửi duyệt', danger: false }
+    );
+    if (!ok) return;
+    setApprovalBusy(true);
+    try {
+      const res = await api.submitSchedule({
+        start: startKey,
+        end: endKey,
+        department_id: filterRootDept ? Number(filterRootDept) : null,
+      });
+      await loadSlotsAndAssignments();
+      notify(`Đã gửi duyệt ${res.updated} lượt phân ca.`);
+      onNotifyEvent?.(
+        'Gửi duyệt lịch làm việc',
+        `Đã gửi duyệt ${res.updated} lượt phân ca (${formatDateVN(startKey)}–${formatDateVN(endKey)}).`
+      );
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setApprovalBusy(false);
+    }
+  }
+
+  async function handleApproveSchedule({ department_id = null, department_name = null, start = null, end = null, count = null } = {}) {
+    if (!dateList.length) return;
+    const startKey = start || dateList[0].key;
+    const endKey = end || dateList[dateList.length - 1].key;
+    const label = department_name ? `của ${department_name}` : 'đang chờ duyệt';
+    const ok = await askConfirm(
+      `Duyệt${count ? ` ${count}` : ''} lượt phân ca ${label} (${formatDateVN(startKey)}–${formatDateVN(endKey)})?\nSau khi duyệt, lịch sẽ hiển thị ngay trên Lịch làm việc chung.`,
+      { title: 'Xác nhận duyệt lịch', confirmLabel: 'Duyệt lịch', danger: false }
+    );
+    if (!ok) return;
+    setApprovalBusy(true);
+    try {
+      const res = await api.approveSchedule({
+        start: startKey,
+        end: endKey,
+        department_id,
+      });
+      await loadSlotsAndAssignments();
+      notify(`Đã duyệt ${res.updated} lượt phân ca. Lịch đã được đăng lên lịch làm việc chung.`);
+      onNotifyEvent?.(
+        'Duyệt lịch làm việc',
+        `Đã duyệt ${res.updated} lượt phân ca ${label} (${formatDateVN(startKey)}–${formatDateVN(endKey)}).`
+      );
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setApprovalBusy(false);
+    }
+  }
+
+  async function handleConfirmReject(e) {
+    e.preventDefault();
+    if (!rejectModal) return;
+    setApprovalBusy(true);
+    try {
+      const res = await api.rejectSchedule({
+        start: rejectModal.start,
+        end: rejectModal.end,
+        department_id: rejectModal.department_id,
+        reason: rejectReason,
+      });
+      const deptLabel = rejectModal.department_name || 'khoa/phòng';
+      setRejectModal(null);
+      setRejectReason('');
+      await loadSlotsAndAssignments();
+      notify(`Đã từ chối ${res.updated} lượt phân ca của ${deptLabel}.`);
+      onNotifyEvent?.(
+        'Từ chối duyệt lịch',
+        `Đã trả về ${res.updated} lượt phân ca của ${deptLabel}${rejectReason.trim() ? `: ${rejectReason.trim()}` : ''}`
+      );
+    } catch (err) {
+      notify(err.message, 'error');
+    } finally {
+      setApprovalBusy(false);
     }
   }
 
@@ -890,22 +1163,51 @@ export default function SchedulePage({
       </div>
 
       <div className="tab-bar">
-        <button
-          type="button"
-          className={`tab-btn ${tab === 'grid' ? 'active' : ''}`}
-          onClick={() => setTab('grid')}
-        >
-          <CalendarDays size={15} />
-          Lưới xếp lịch
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${tab === 'slots' ? 'active' : ''}`}
-          onClick={() => setTab('slots')}
-        >
-          <ListChecks size={15} />
-          Cấu hình định biên ({slots.length})
-        </button>
+        {canManage && (
+          <button
+            type="button"
+            className={`tab-btn ${tab === 'grid' ? 'active' : ''}`}
+            onClick={() => setTab('grid')}
+          >
+            <CalendarDays size={15} />
+            Lưới xếp lịch
+          </button>
+        )}
+        {canApprove && (
+          <button
+            type="button"
+            className={`tab-btn ${tab === 'approvals' ? 'active' : ''}`}
+            onClick={() => setTab('approvals')}
+          >
+            <CheckCircle2 size={15} />
+            Duyệt lịch
+            {(totalPendingCount + pendingEditRequests.length) > 0 && (
+              <span
+                style={{
+                  marginLeft: 6,
+                  padding: '1px 7px',
+                  borderRadius: 999,
+                  background: '#2563eb',
+                  color: '#fff',
+                  fontSize: 11,
+                  fontWeight: 700,
+                }}
+              >
+                {totalPendingCount + pendingEditRequests.length}
+              </span>
+            )}
+          </button>
+        )}
+        {canManage && (
+          <button
+            type="button"
+            className={`tab-btn ${tab === 'slots' ? 'active' : ''}`}
+            onClick={() => setTab('slots')}
+          >
+            <ListChecks size={15} />
+            Cấu hình định biên ({slots.length})
+          </button>
+        )}
       </div>
 
       {tab === 'grid' ? (
@@ -1004,6 +1306,208 @@ export default function SchedulePage({
               Phát hiện {conflictSet.size} ô lịch bị trùng giờ trong cùng ngày (viền đỏ).
             </div>
           )}
+
+          <div
+            style={{
+              padding: '10px 14px',
+              background: !isPeriodOpen ? '#fffbeb' : meetsMinDays ? '#f0fdf4' : '#fff7ed',
+              borderBottom: `1px solid ${!isPeriodOpen ? '#fde68a' : meetsMinDays ? '#bbf7d0' : '#fed7aa'}`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+              fontSize: 12.5,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Lock size={14} color={!isPeriodOpen ? '#b45309' : meetsMinDays ? '#166534' : '#c2410c'} />
+              {!isPeriodOpen ? (
+                <span style={{ color: '#92400e' }}>
+                  <strong>Không có kỳ xếp lịch nào đang mở</strong> — Bạn chỉ có thể xếp và lưu lịch <strong>Nháp</strong>. Không thể gửi duyệt.
+                </span>
+              ) : (
+                <span style={{ color: meetsMinDays ? '#166534' : '#9a3412' }}>
+                  Kỳ đang mở: <strong>{activePeriod.name}</strong> ({formatDateVN(activePeriod.start_date)} → {formatDateVN(activePeriod.end_date)})
+                  {minDaysRequired > 0 && (
+                    <>
+                      {' · '}Đã xếp: <strong>{scheduledDaysInPeriod}/{minDaysRequired} ngày tối thiểu</strong>
+                      {!meetsMinDays && ' — Chưa đủ ngày tối thiểu để gửi duyệt!'}
+                    </>
+                  )}
+                  {activePeriod.announcement ? ` · ${activePeriod.announcement}` : ''}
+                </span>
+              )}
+            </div>
+
+            {approvalStats.approved > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setEditReqReason('');
+                  setEditReqModal({
+                    department_id: filterRootDept ? Number(filterRootDept) : permissionScope.userDeptId || null,
+                    department_name: filterRootDept
+                      ? rootDepartments.find((rd) => String(rd.id) === String(filterRootDept))?.name || null
+                      : null,
+                  });
+                }}
+              >
+                <Pencil size={13} />
+                Yêu cầu chỉnh sửa lịch đã duyệt
+              </button>
+            )}
+          </div>
+
+          <div
+            style={{
+              padding: '9px 14px',
+              background: '#f8fafc',
+              borderBottom: '1px solid var(--border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+              fontSize: 12.5,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '3px 9px',
+                  borderRadius: 999,
+                  background: '#fef3c7',
+                  color: '#92400e',
+                  fontWeight: 600,
+                }}
+              >
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#d97706' }} />
+                Nháp: {approvalStats.draft}
+              </span>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '3px 9px',
+                  borderRadius: 999,
+                  background: '#dbeafe',
+                  color: '#1e40af',
+                  fontWeight: 600,
+                }}
+              >
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#2563eb' }} />
+                Chờ duyệt: {approvalStats.pending}
+              </span>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '3px 9px',
+                  borderRadius: 999,
+                  background: '#dcfce7',
+                  color: '#166534',
+                  fontWeight: 600,
+                }}
+              >
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#16a34a' }} />
+                Đã duyệt: {approvalStats.approved}
+              </span>
+              {approvalStats.rejected > 0 && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    padding: '3px 9px',
+                    borderRadius: 999,
+                    background: '#fee2e2',
+                    color: '#991b1b',
+                    fontWeight: 600,
+                  }}
+                >
+                  <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#dc2626' }} />
+                  Từ chối: {approvalStats.rejected}
+                </span>
+              )}
+              <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+                Chỉ lịch <strong>Đã duyệt</strong> mới hiển thị trên Lịch làm việc chung.
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={approvalBusy || approvalStats.submittable === 0 || !canSubmitByPeriod}
+                onClick={handleSubmitSchedule}
+                title={
+                  !isPeriodOpen
+                    ? 'Hiện không có kỳ xếp lịch nào đang mở — chỉ được xếp lịch nháp'
+                    : !meetsMinDays
+                    ? `Cần xếp tối thiểu ${minDaysRequired} ngày trong kỳ (hiện có ${scheduledDaysInPeriod}/${minDaysRequired} ngày)`
+                    : approvalStats.submittable === 0
+                    ? 'Không có lịch nháp hoặc bị từ chối trong khoảng ngày này'
+                    : 'Gửi duyệt các ô lịch nháp/bị từ chối trong phạm vi đang xem'
+                }
+              >
+                <Send size={13} />
+                Gửi duyệt ({approvalStats.submittable})
+              </button>
+              {canApprove && approvalStats.pending > 0 && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={approvalBusy}
+                    onClick={() =>
+                      handleApproveSchedule({
+                        department_id: filterRootDept ? Number(filterRootDept) : null,
+                        department_name: filterRootDept
+                          ? rootDepartments.find((rd) => String(rd.id) === String(filterRootDept))?.name || null
+                          : null,
+                        count: approvalStats.pending,
+                      })
+                    }
+                    style={{
+                      background: '#16a34a',
+                      color: '#fff',
+                      borderColor: '#16a34a',
+                    }}
+                  >
+                    <CheckCircle2 size={13} />
+                    Duyệt ({approvalStats.pending})
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    disabled={approvalBusy}
+                    onClick={() => {
+                      setRejectReason('');
+                      setRejectModal({
+                        department_id: filterRootDept ? Number(filterRootDept) : null,
+                        department_name: filterRootDept
+                          ? rootDepartments.find((rd) => String(rd.id) === String(filterRootDept))?.name || 'chuyên khoa đang lọc'
+                          : 'tất cả khoa đang lọc',
+                        start: dateList[0]?.key || fromDate,
+                        end: dateList[dateList.length - 1]?.key || toDate,
+                        count: approvalStats.pending,
+                      });
+                    }}
+                  >
+                    <XCircle size={13} />
+                    Từ chối
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
 
           {!permissionScope.isAdmin && (
             <div
@@ -1236,6 +1740,32 @@ export default function SchedulePage({
 
                         const blockReason = getDeptEditBlockReason(slot.department_id);
                         const isLocked = Boolean(blockReason);
+                        const status = assign ? assign.approval_status || 'approved' : null;
+                        const isStatusLocked = status === 'pending' || status === 'approved';
+                        const isCellDisabled = isLocked || status === 'pending';
+                        const statusColor =
+                          status === 'draft'
+                            ? '#d97706'
+                            : status === 'pending'
+                            ? '#2563eb'
+                            : status === 'rejected'
+                            ? '#dc2626'
+                            : status === 'approved'
+                            ? '#16a34a'
+                            : null;
+                        const statusLabel =
+                          status === 'draft'
+                            ? 'Nháp (chưa gửi duyệt) — Có thể chỉnh sửa'
+                            : status === 'pending'
+                            ? 'Đã gửi duyệt / Chờ duyệt — Không thể chỉnh sửa'
+                            : status === 'rejected'
+                            ? `Bị từ chối${assign?.reject_reason ? `: ${assign.reject_reason}` : ''} — Chỉnh sửa để gửi duyệt lại`
+                            : status === 'approved'
+                            ? 'Đã duyệt — Bấm để gửi yêu cầu chỉnh sửa'
+                            : '';
+                        const cellTitle = isLocked
+                          ? blockReason
+                          : [isNoteSlot && displayText ? displayText : '', statusLabel].filter(Boolean).join(' · ') || undefined;
                         return (
                           <td
                             key={cellKey}
@@ -1244,7 +1774,7 @@ export default function SchedulePage({
                           >
                             <button
                               type="button"
-                              disabled={isLocked}
+                              disabled={isCellDisabled}
                               className={[
                                 'matrix-cell-btn',
                                 !displayText ? 'empty' : '',
@@ -1254,6 +1784,7 @@ export default function SchedulePage({
                                 .filter(Boolean)
                                 .join(' ')}
                               style={{
+                                position: 'relative',
                                 ...(isNoteSlot && displayText
                                   ? {
                                       whiteSpace: 'normal',
@@ -1263,6 +1794,15 @@ export default function SchedulePage({
                                       padding: '4px 6px',
                                     }
                                   : {}),
+                                ...(status === 'draft' && !hasConflict
+                                  ? { boxShadow: 'inset 0 0 0 1px #fcd34d', background: '#fffbeb' }
+                                  : status === 'pending' && !hasConflict
+                                  ? { boxShadow: 'inset 0 0 0 1px #93c5fd', background: '#eff6ff', cursor: 'not-allowed' }
+                                  : status === 'rejected' && !hasConflict
+                                  ? { boxShadow: 'inset 0 0 0 1px #fca5a5', background: '#fef2f2' }
+                                  : status === 'approved' && !hasConflict
+                                  ? { cursor: 'pointer' }
+                                  : {}),
                                 ...(isLocked
                                   ? {
                                       opacity: displayText ? 0.78 : 0.4,
@@ -1270,12 +1810,39 @@ export default function SchedulePage({
                                     }
                                   : {}),
                               }}
-                              title={isLocked ? blockReason : isNoteSlot && displayText ? displayText : undefined}
+                              title={cellTitle}
                               onClick={() => openCell(d.key, slot, slotIndex)}
                               onMouseEnter={!isNoteSlot && assign?.employee_id ? (e) => showHoverCard(e, assign) : undefined}
                               onMouseLeave={!isNoteSlot && assign?.employee_id ? () => setHoverCard(null) : undefined}
                             >
                               {displayText || (isLocked ? '—' : '+')}
+                              {statusColor && displayText && (
+                                isStatusLocked ? (
+                                  <Lock
+                                    size={9}
+                                    aria-hidden="true"
+                                    style={{
+                                      position: 'absolute',
+                                      top: 3,
+                                      right: 3,
+                                      color: statusColor,
+                                    }}
+                                  />
+                                ) : (
+                                  <span
+                                    aria-hidden="true"
+                                    style={{
+                                      position: 'absolute',
+                                      top: 3,
+                                      right: 3,
+                                      width: 6,
+                                      height: 6,
+                                      borderRadius: '50%',
+                                      background: statusColor,
+                                    }}
+                                  />
+                                )
+                              )}
                             </button>
                           </td>
                         );
@@ -1284,6 +1851,288 @@ export default function SchedulePage({
                   ))}
                 </tbody>
               </table>
+            )}
+          </div>
+        </div>
+      ) : tab === 'approvals' ? (
+        <div className="panel">
+          <div className="toolbar" style={{ justifyContent: 'space-between', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-muted)' }}>
+                <span>Từ ngày</span>
+                <DateInputVN value={fromDate} max={toDate} onChange={setFromDate} />
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-muted)' }}>
+                <span>Đến ngày</span>
+                <DateInputVN value={toDate} min={fromDate} onChange={setToDate} />
+              </label>
+              <button type="button" className="btn btn-sm" onClick={() => applyRange(getWeekBounds(new Date(), -1))}>
+                <ChevronLeft size={14} />
+                Tuần trước
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => applyRange(getWeekBounds(new Date(), 0))}>
+                Tuần hiện tại
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => applyRange(getWeekBounds(new Date(), 1))}>
+                Tuần tiếp theo
+                <ChevronRight size={14} />
+              </button>
+            </div>
+            {pendingGroups.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={approvalBusy}
+                onClick={() => handleApproveSchedule({ count: totalPendingCount })}
+                style={{ background: '#16a34a', color: '#fff', borderColor: '#16a34a' }}
+              >
+                <CheckCircle2 size={14} />
+                Duyệt tất cả ({totalPendingCount})
+              </button>
+            )}
+          </div>
+
+          {loading ? (
+            <div className="empty-state">Đang tải danh sách lịch chờ duyệt...</div>
+          ) : pendingGroups.length === 0 ? (
+            <div className="empty-state">
+              <CheckCircle2 size={30} color="#16a34a" style={{ marginBottom: 8 }} />
+              <div style={{ fontWeight: 600, color: 'var(--text)' }}>Không có lịch nào đang chờ duyệt</div>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
+                Khi các khoa/phòng xếp lịch xong và bấm <strong>Gửi duyệt</strong>, yêu cầu sẽ hiển thị tại đây.
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 14 }}>
+              {pendingGroups.map((group) => {
+                const expanded = expandedApprovalDeptId === group.root_department_id;
+                return (
+                  <div
+                    key={group.root_department_id}
+                    style={{
+                      border: '1px solid var(--border)',
+                      borderRadius: 10,
+                      overflow: 'hidden',
+                      background: '#fff',
+                    }}
+                  >
+                    <div
+                      style={{
+                        padding: '12px 16px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                        background: '#f8fafc',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--text)' }}>
+                            {group.root_department_name}
+                          </span>
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              padding: '2px 9px',
+                              borderRadius: 999,
+                              background: '#dbeafe',
+                              color: '#1e40af',
+                              fontSize: 12,
+                              fontWeight: 600,
+                            }}
+                          >
+                            <Clock size={12} />
+                            {group.count} lượt chờ duyệt
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                          Khoảng ngày: <strong>{formatDateVN(group.min_date)}</strong> → <strong>{formatDateVN(group.max_date)}</strong>
+                          {' · '}Người gửi: <strong>{group.submitted_by_name}</strong>
+                          {group.submitted_at ? ` · ${new Date(group.submitted_at).toLocaleString('vi-VN')}` : ''}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() =>
+                            setExpandedApprovalDeptId(expanded ? null : group.root_department_id)
+                          }
+                        >
+                          {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          {expanded ? 'Thu gọn' : 'Xem chi tiết'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          disabled={approvalBusy}
+                          onClick={() => {
+                            setRejectReason('');
+                            setRejectModal({
+                              department_id: group.root_department_id,
+                              department_name: group.root_department_name,
+                              start: group.min_date,
+                              end: group.max_date,
+                              count: group.count,
+                            });
+                          }}
+                        >
+                          <XCircle size={14} />
+                          Từ chối
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={approvalBusy}
+                          onClick={() =>
+                            handleApproveSchedule({
+                              department_id: group.root_department_id,
+                              department_name: group.root_department_name,
+                              start: group.min_date,
+                              end: group.max_date,
+                              count: group.count,
+                            })
+                          }
+                          style={{ background: '#16a34a', color: '#fff', borderColor: '#16a34a' }}
+                        >
+                          <CheckCircle2 size={14} />
+                          Duyệt
+                        </button>
+                      </div>
+                    </div>
+
+                    {expanded && (
+                      <div className="table-scroll" style={{ borderTop: '1px solid var(--border)' }}>
+                        <table className="data-table">
+                          <thead>
+                            <tr>
+                              <th style={{ width: 105 }}>Ngày</th>
+                              <th>Khoa / Phòng</th>
+                              <th>Nhiệm vụ / Vị trí</th>
+                              <th style={{ width: 120 }}>Khung giờ</th>
+                              <th>Nhân viên / Nội dung</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {group.items.map((item) => (
+                              <tr key={`${item.id}-${item.work_date}-${item.schedule_slot_id}-${item.slot_index}`}>
+                                <td style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500 }}>
+                                  {formatDateVN(item.work_date)}
+                                </td>
+                                <td>{item.department_name}</td>
+                                <td>
+                                  {item.duty_name}
+                                  {item.slot_index > 1 ? ` #${item.slot_index}` : ''}
+                                </td>
+                                <td style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                  {item.start_time}–{item.end_time}
+                                </td>
+                                <td>
+                                  {item.slot_kind === 'note' ? (
+                                    <span>{item.note || '—'}</span>
+                                  ) : (
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                      {item.job_title_code && (
+                                        <span
+                                          className="badge-title"
+                                          style={{ background: item.job_title_color || '#0F4C5C' }}
+                                        >
+                                          {item.job_title_code}
+                                        </span>
+                                      )}
+                                      <span style={{ fontWeight: 600 }}>{item.employee_name || '—'}</span>
+                                      {item.employee_code && (
+                                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                                          ({item.employee_code})
+                                        </span>
+                                      )}
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Edit Requests Section */}
+          <div style={{ borderTop: '1px solid var(--border)', padding: '14px 16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <Pencil size={16} color="var(--primary)" />
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
+                Yêu cầu chỉnh sửa lịch đã duyệt ({pendingEditRequests.length} chờ xử lý)
+              </h3>
+            </div>
+            {pendingEditRequests.length === 0 ? (
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '8px 0' }}>
+                Không có yêu cầu chỉnh sửa lịch nào đang chờ xử lý.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {pendingEditRequests.map((reqItem) => (
+                  <div
+                    key={`edit-req-${reqItem.id}`}
+                    style={{
+                      border: '1px solid #fde68a',
+                      background: '#fffbeb',
+                      borderRadius: 10,
+                      padding: '12px 14px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ minWidth: 0, flex: '1 1 300px' }}>
+                      <div style={{ fontWeight: 700, fontSize: 13.5, color: '#92400e' }}>
+                        {reqItem.department_name || 'Khoa/Phòng'}
+                        {reqItem.work_date ? ` · Ngày ${formatDateVN(reqItem.work_date)}` : ' · Yêu cầu toàn khoa / kỳ'}
+                        {reqItem.duty_name ? ` · ${reqItem.duty_name}` : ''}
+                      </div>
+                      <div style={{ fontSize: 13, color: 'var(--text)', marginTop: 4 }}>
+                        <strong>Lý do:</strong> {reqItem.reason}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                        Người gửi: <strong>{reqItem.requested_by_name || '—'}</strong>
+                        {reqItem.requested_at ? ` · ${new Date(reqItem.requested_at).toLocaleString('vi-VN')}` : ''}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        disabled={approvalBusy}
+                        onClick={() => handleRejectEditRequest(reqItem)}
+                      >
+                        <XCircle size={13} />
+                        Từ chối
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={approvalBusy}
+                        onClick={() => handleApproveEditRequest(reqItem)}
+                        style={{ background: '#16a34a', color: '#fff', borderColor: '#16a34a' }}
+                      >
+                        <CheckCircle2 size={13} />
+                        Cho phép sửa
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         </div>
@@ -1860,6 +2709,123 @@ export default function SchedulePage({
             </div>
           )}
         </div>
+      )}
+      {rejectModal && (
+        <Modal
+          title={`Từ chối duyệt lịch · ${rejectModal.department_name || ''}`}
+          onClose={() => {
+            if (!approvalBusy) setRejectModal(null);
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={approvalBusy}
+                onClick={() => setRejectModal(null)}
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                form="reject-schedule-form"
+                className="btn btn-danger"
+                disabled={approvalBusy}
+              >
+                <XCircle size={15} />
+                {approvalBusy ? 'Đang xử lý...' : 'Xác nhận từ chối'}
+              </button>
+            </>
+          }
+        >
+          <form id="reject-schedule-form" onSubmit={handleConfirmReject}>
+            <div className="scope-preview" style={{ marginBottom: 12 }}>
+              Từ chối <strong>{rejectModal.count}</strong> lượt phân ca từ{' '}
+              <strong>{formatDateVN(rejectModal.start)}</strong> đến{' '}
+              <strong>{formatDateVN(rejectModal.end)}</strong>. Lịch sẽ được trả về để khoa/phòng chỉnh sửa và gửi duyệt lại.
+            </div>
+            <div className="field">
+              <label>Lý do từ chối (tùy chọn)</label>
+              <textarea
+                className="input"
+                rows={4}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Ví dụ: Thiếu bác sĩ trực đêm ngày thứ 7, vui lòng bổ sung..."
+                maxLength={250}
+                autoFocus
+                style={{ resize: 'vertical', lineHeight: 1.5 }}
+              />
+            </div>
+          </form>
+        </Modal>
+      )}
+      {editReqModal && (
+        <Modal
+          title="Gửi yêu cầu chỉnh sửa lịch đã duyệt"
+          onClose={() => {
+            if (!editReqBusy) setEditReqModal(null);
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={editReqBusy}
+                onClick={() => setEditReqModal(null)}
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                form="edit-request-form"
+                className="btn btn-primary"
+                disabled={editReqBusy}
+              >
+                <Send size={14} />
+                {editReqBusy ? 'Đang gửi...' : 'Gửi yêu cầu chỉnh sửa'}
+              </button>
+            </>
+          }
+        >
+          <form id="edit-request-form" onSubmit={handleSubmitEditRequest}>
+            <div className="scope-preview" style={{ marginBottom: 12 }}>
+              {editReqModal.work_date ? (
+                <>
+                  Vị trí: <strong>{editReqModal.duty_name || 'Ca trực'}</strong> · Ngày{' '}
+                  <strong>{formatDateVN(editReqModal.work_date)}</strong>
+                  {editReqModal.employee_name ? (
+                    <>
+                      {' · '}Hiện tại: <strong>{editReqModal.employee_name}</strong>
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  Phạm vi: <strong>{editReqModal.department_name || 'Toàn bộ lịch đã duyệt của khoa/phòng'}</strong>
+                  {activePeriod ? ` · Kỳ: ${activePeriod.name}` : latestPeriod ? ` · Kỳ gần nhất: ${latestPeriod.name}` : ''}
+                </>
+              )}
+              <div style={{ marginTop: 4, fontSize: 12.5, color: 'var(--text-muted)' }}>
+                Yêu cầu sẽ được gửi đến bộ phận có quyền duyệt. Sau khi được chấp thuận, ô lịch sẽ mở khóa về trạng thái <strong>Nháp</strong> để bạn chỉnh sửa và gửi duyệt lại.
+              </div>
+            </div>
+            <div className="field">
+              <label>Lý do cần chỉnh sửa *</label>
+              <textarea
+                className="input"
+                rows={4}
+                value={editReqReason}
+                onChange={(e) => setEditReqReason(e.target.value)}
+                placeholder="Ví dụ: Bác sĩ đổi lịch trực đột xuất, cần điều chỉnh người thay thế..."
+                maxLength={500}
+                required
+                autoFocus
+                style={{ resize: 'vertical', lineHeight: 1.5 }}
+              />
+            </div>
+          </form>
+        </Modal>
       )}
       <SchedulePdfExportModal
         open={pdfModalOpen && canExportPdf}

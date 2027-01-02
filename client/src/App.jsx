@@ -4,6 +4,7 @@ import {
   Bell,
   BookOpen,
   Building2,
+  CalendarCheck2,
   CalendarClock,
   CalendarRange,
   Clock,
@@ -35,6 +36,7 @@ import UsersPage from './pages/UsersPage.jsx';
 import RolesPage from './pages/RolesPage.jsx';
 import ShiftsPage from './pages/ShiftsPage.jsx';
 import SchedulePage from './pages/SchedulePage.jsx';
+import SchedulePeriodsPage from './pages/SchedulePeriodsPage.jsx';
 import PublicSchedulePage from './pages/PublicSchedulePage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import CompanySettingsPage from './pages/CompanySettingsPage.jsx';
@@ -52,7 +54,8 @@ const NAV_GROUPS = [
     items: [
       { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard, perm: 'overview.view' },
       { id: 'public-schedule', label: 'Lịch làm việc', icon: CalendarRange, perm: 'schedule.view' },
-      { id: 'schedule', label: 'Xếp lịch làm việc', icon: CalendarClock, perm: 'schedule.manage' },
+      { id: 'schedule', label: 'Xếp lịch làm việc', icon: CalendarClock, perm: ['schedule.manage', 'schedule.approve'] },
+      { id: 'schedule-periods', label: 'Kỳ xếp lịch', icon: CalendarCheck2, perm: 'schedule_periods.manage' },
     ],
   },
   {
@@ -291,7 +294,7 @@ export default function App() {
   }, []);
 
   const loadAll = useCallback(async () => {
-    const [d, jt, emp, usr, sh, cfg, myPerms] = await Promise.all([
+    const [d, jt, emp, usr, sh, cfg, myPerms, sysNotifs] = await Promise.all([
       api.listDepartments(),
       api.listJobTitles(),
       api.listEmployees(),
@@ -299,6 +302,7 @@ export default function App() {
       api.listShifts().catch(() => []),
       api.getSettings().catch(() => ({ schedule_name_format: 'title_last_name' })),
       api.getMyPermissions().catch(() => ({ permissions: [], leadershipDepartmentIds: [] })),
+      api.listSystemNotifications().catch(() => []),
     ]);
     setDepartments(d);
     setJobTitles(jt);
@@ -308,6 +312,22 @@ export default function App() {
     setSettings(cfg);
     setPermissions(myPerms.permissions || []);
     setLeadershipDeptIds(Array.isArray(myPerms.leadershipDepartmentIds) ? myPerms.leadershipDepartmentIds : []);
+    if (Array.isArray(sysNotifs) && sysNotifs.length > 0) {
+      setNotifications((prev) => {
+        const existingIds = new Set(prev.map((item) => String(item.id)));
+        const incoming = sysNotifs
+          .filter((n) => !existingIds.has(`sys-${n.id}`))
+          .map((n) => ({
+            id: `sys-${n.id}`,
+            title: n.title,
+            desc: n.message || '',
+            time: n.created_at ? new Date(n.created_at).toLocaleString('vi-VN') : '',
+            unread: true,
+          }));
+        if (!incoming.length) return prev;
+        return [...incoming, ...prev].slice(0, 40);
+      });
+    }
   }, []);
 
   useEffect(() => {
@@ -394,6 +414,7 @@ export default function App() {
   const canAccess = (perm) => {
     if (user.role === 'admin') return true;
     if (!permissions) return false;
+    if (Array.isArray(perm)) return perm.some((p) => permissions.includes(p));
     return permissions.includes(perm);
   };
 
@@ -405,7 +426,7 @@ export default function App() {
   const mobilePrimaryNav = [
     { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard, perm: 'overview.view' },
     { id: 'public-schedule', label: 'Lịch trực', icon: CalendarRange, perm: 'schedule.view' },
-    { id: 'schedule', label: 'Xếp lịch', icon: CalendarClock, perm: 'schedule.manage' },
+    { id: 'schedule', label: 'Xếp lịch', icon: CalendarClock, perm: ['schedule.manage', 'schedule.approve'] },
     { id: 'employees', label: 'Nhân sự', icon: Users, perm: 'employees.manage' },
   ]
     .filter((item) => !item.perm || canAccess(item.perm))
@@ -705,6 +726,14 @@ export default function App() {
               notify={notify}
               onNotifyEvent={pushNotification}
               askConfirm={askConfirm}
+            />
+          )}
+          {page === 'schedule-periods' && (
+            <SchedulePeriodsPage
+              notify={notify}
+              askConfirm={askConfirm}
+              onNotifyEvent={pushNotification}
+              onRefreshGlobal={loadAll}
             />
           )}
           {page === 'shifts' && (
